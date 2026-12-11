@@ -29,7 +29,7 @@ import (
 	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
-const version = "0.1.0"
+const version = "0.1.1"
 
 // buildDate is set at build time with -X main.buildDate=<date>. A report names
 // the build that produced it, so a reader can tell two runs apart.
@@ -76,7 +76,22 @@ func main() {
 		}
 	}
 	switch cmd {
-	case "", "chat":
+	case "":
+		// No arguments opens the security console. This is one product, offensive
+		// security: a first run that lands in a coding assistant is the wrong
+		// hello, and the tool's whole argument is that nothing happens before a
+		// scope is signed. With no engagement yet there is no console to draw, so
+		// the first run gets the three commands that create one instead of an
+		// error about a directory.
+		if !anyEngagement() {
+			fmt.Print(firstRun)
+			return
+		}
+		secCmd(append([]string{"ui"}, args...))
+	case "chat":
+		// Kept, not advertised: the coding TUI is still reachable by name for
+		// anyone who used it before, and it is not in the help, the README or the
+		// release notes.
 		runTUI(args, false)
 	case "connect":
 		runTUI(args, true)
@@ -109,27 +124,67 @@ func main() {
 	}
 }
 
+// firstRun is what a person sees the first time they type eino with nothing
+// else. It is the whole product in four lines: what it is, and the three
+// commands that get from nothing to a signed scope.
+const firstRun = `eino — authorized offensive security testing
+
+No engagement yet. Start with the scope, because nothing runs without one:
+
+  eino sec init --engagement "client-name"    write an unconfirmed scope
+  eino sec confirm --dir PATH --by "you"      review it and sign it
+  eino                                       the console, once one exists
+
+eino sec --help lists everything: crawl, params, proof, findings, coverage,
+verify, resume, bench, report.
+`
+
+// anyEngagement reports whether there is an engagement to open a console over.
+func anyEngagement() bool {
+	root := filepath.Join(config.Home(), "sec")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		p := filepath.Join(root, e.Name())
+		if _, err := os.Stat(sec.ScopePathFor(p)); err == nil {
+			return true
+		}
+		if _, err := os.Stat(filepath.Join(p, "scope.draft.json")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func usage() {
-	fmt.Print(`eino — a terminal security agent for pentests you are authorised to run (eino sec),
-        and a coding agent that keeps working when a free model runs out
+	fmt.Print(`eino — authorized offensive security testing
 
 usage:
-  eino sec ...             the security tool: scope, scan, params, proof, bench, report
-  eino sec ui              the security console, over the engagements in ~/.eino/sec
-  eino                     open the coding TUI in the current directory
-  eino connect             provider screen: detect gateways, models, quota
-  eino run "<task>"        run one task without the TUI
-  eino doctor              probe every provider and report
-  eino models              list models behind each provider
-  eino provider add --name N --url U [--key K] [--model M]
-  eino undo [--session NAME] [--list] [--all]
-  eino demo                write a demo project and two local gateways
-  eino mockgw --port 20128 --kind omniroute
+  eino                     the security console, over the engagements in ~/.eino/sec
+  eino sec init ...        create an unconfirmed scope for an engagement
+  eino sec import ...      read a program page into a draft scope
+  eino sec confirm ...     review a draft and authorize it
+  eino sec show            the engagement, its plan and its audit head
+  eino sec check TARGET    ask the guard about one target
+  eino sec crawl --url U   follow a page's links and record what each one offers
+  eino sec params --url U  read a page for the inputs a proof can inject into
+  eino sec proof ...       prove one class against one parameter, by effect
+  eino sec findings        what the engagement has found, with its evidence
+  eino sec coverage        what was tested, with what numbers, and what was not and why
+  eino sec verify          verify the authorization record and the audit chain
+  eino sec resume          where the campaign stands, and the step after the last one
+  eino sec bench ...       measure the tool against known answers
+  eino sec report          write the engagement report (markdown and json)
+  eino version             the build
 
-flags for eino / eino run:
-  --config PATH            config file (default ~/.eino/config.json)
-  --root PATH              project root (default the current directory)
-  --yes                    run edit and shell tools without asking
+Nothing runs without a confirmed scope and an authorization record. The guard
+refuses anything outside the scope, proof.dos and proof.destroy are refused in
+code with no grant that opens them, and every refusal is written to runs.jsonl.
 `)
 }
 

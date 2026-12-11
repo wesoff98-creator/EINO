@@ -1,135 +1,122 @@
 # EINO
 
-One static Go binary with two jobs: a terminal security agent for pentests you
-are authorised to run (`eino sec`), and a coding agent with a TUI built for a
-phone keyboard and a model layer that keeps working when a free model runs out.
+A terminal security agent for offensive testing you are authorised to run. One
+static binary, no runtime dependencies, built for a phone keyboard as much as a
+desktop.
 
-EINO does not sell or grant tokens. You bring your own providers. What it adds
-is the part those providers leave to you: pick a model per task, order the
-providers, and when one hits its quota, move to the next one **with the whole
-conversation intact** so the work continues instead of restarting.
-
-```
-✦ EINO  v0.1.0  ·  ~/project          ● omniroute  ● freellmapi  omniroute · llama-3.3-70b:free
-────────────────────────────────────────────────────────────────────────────────────────────
-  fix the retry loop so a cancelled context stops it, then run the tests
-  ⚙ read_file  internal/retry/client.go                            ✓ 12ms
-  ✎ edit_file  internal/retry/client.go                       +7 −1   ← a apply / r reject
-  ↻ omniroute/auto → freellmapi/auto  ·  429 daily quota exhausted
-    carried 8 messages, tool calls and results included
-```
+EINO's rule is that nothing happens before a scope is signed. You write the
+scope, you sign it with your own name, and from then on a guard refuses every
+target outside it. `proof.dos` and `proof.destroy` are refused in code and no
+grant opens them. Every request, refusal and finding is written to an
+append-only audit chain you can verify afterwards.
 
 ## Install
 
-Needs Go 1.21+ to build. The result is one file with no runtime dependencies.
+No Go needed. Download the file for your machine from the
+[latest release](https://github.com/wesoff98-creator/EINO/releases/latest).
+
+`uname -m` prints `aarch64` on Termux, Raspberry Pi and most phones, `x86_64` on
+a normal Linux desktop.
 
 ```sh
-git clone <this repo> eino && cd eino
-go build -o eino .            # laptop
-GOOS=linux GOARCH=arm64 go build -o eino .   # Termux on a phone
-./eino
+# aarch64
+curl -LO https://github.com/wesoff98-creator/EINO/releases/latest/download/eino-linux-arm64
+curl -LO https://github.com/wesoff98-creator/EINO/releases/latest/download/eino-linux-arm64.sha256
+sha256sum -c eino-linux-arm64.sha256
+chmod +x eino-linux-arm64
+./eino-linux-arm64
+
+# x86_64
+curl -LO https://github.com/wesoff98-creator/EINO/releases/latest/download/eino-linux-amd64
+curl -LO https://github.com/wesoff98-creator/EINO/releases/latest/download/eino-linux-amd64.sha256
+sha256sum -c eino-linux-amd64.sha256
+chmod +x eino-linux-amd64
+./eino-linux-amd64
 ```
 
-On Termux, put the binary in `$PREFIX/bin` and run `eino` from any project.
+Each release binary is built on the architecture it is for and executed there
+before it is uploaded, and the release notes record that run.
 
-## Providers
+## First run
 
-EINO talks to any OpenAI-compatible endpoint. The two defaults are the
-aggregators this was built around:
-
-| name | default endpoint | notes |
-|---|---|---|
-| `omniroute` | `http://127.0.0.1:20128/v1` | pools many free tiers behind one endpoint, has its own combos/fallback |
-| `freellmapi` | `http://127.0.0.1:3001/v1` | scores models by speed and reliability |
+With no arguments, `eino` opens the security console. With no engagement yet it
+tells you the three commands that create one:
 
 ```sh
-eino provider add --name omniroute --url http://127.0.0.1:20128/v1 --key sk-...
-eino doctor          # probe every provider, show quota if the gateway reports it
-eino connect         # the provider screen: detection, model counts, remaining quota
-eino models          # list what each provider exposes
+eino sec init --engagement "client-name"    # write an unconfirmed scope
+eino sec confirm --dir PATH --by "you"      # review it and sign it
+eino                                       # the console
 ```
 
-Config lives in `~/.eino/config.json` (or `$EINO_HOME/config.json`), mode 0600
-because it can hold keys.
+A scope names the targets, the techniques and the payload classes the signature
+opens, and it carries a window. `eino sec show` prints it with the plan and the
+audit head at any time.
 
-Quota is read from `/v1/quota` when a gateway exposes it, else from
-`x-ratelimit-*` response headers, else shown as "not reported". EINO never
-invents a quota number.
-
-## Routing and fallback
-
-Each task class has an ordered chain in the config:
-
-```json
-"routes": {
-  "small_edit":     ["omniroute/auto", "freellmapi/auto"],
-  "long_reasoning": ["freellmapi/auto", "omniroute/auto"],
-  "tool_heavy":     ["omniroute/auto", "freellmapi/auto"],
-  "chat":           ["omniroute/auto", "freellmapi/auto"]
-}
-```
-
-The task class comes from the prompt (keywords plus length), and the UI prints
-the decision and the reason, so a wrong pick is visible instead of silent.
-
-When a model answers 429/402 or a quota-shaped error, EINO parks it for the
-cooldown the gateway asked for, emits the `↻` notice, and re-sends the **same
-message list** to the next model in the chain. That list includes the assistant
-tool calls and the tool results, so the new model sees exactly what the old one
-did. `provider/auto` resolves to that provider's configured `model`.
-
-## Tools
-
-| tool | approval | notes |
-|---|---|---|
-| `read_file` | no | numbered lines, offset/limit |
-| `write_file` | yes | diff preview, creates parent dirs |
-| `edit_file` | yes | exact unique `old_string` → `new_string`, diff preview |
-| `run_shell` | yes | `bash -lc` in the project root, streamed output, process-group kill on timeout |
-| `search` | no | regex over the tree, skips `.git`, `node_modules`, `vendor`… |
-| `list_dir` | no | |
-
-Approvals are keyboard-only: `a` apply, `r` reject, `e` open the file in
-`$EDITOR`. `--yes` or `"auto_approve": ["run_shell"]` skips the prompt for the
-tools you name.
-
-## Keys
-
-```
-enter        send
-alt+enter    newline
-esc          cancel the run
-ctrl+c       quit
-ctrl+l       clear the screen
-/connect     provider screen
-/model       show the routes
-/cost        tokens per model
-/help        keys
-```
-
-## Demo mode (no accounts, no network)
-
-`eino mockgw` is a local OpenAI-compatible gateway that plays a scripted model
-and enforces a quota, so the whole loop can be run and captured offline.
+## What it does
 
 ```sh
-eino demo --dir /tmp/eino-demo --home /tmp/eino-home
-eino mockgw --port 20128 --kind omniroute --fail-after 3 &
-eino mockgw --port 3001  --kind freellmapi &
-cd /tmp/eino-demo && EINO_HOME=/tmp/eino-home eino
+eino sec crawl --url URL        follow a page's links, record what each one offers
+eino sec params --url URL       read a page for the inputs a proof can inject into
+eino sec proof --url U --param P --class CLASS   prove one class by effect
+eino sec findings               what the engagement has found, with its evidence
+eino sec coverage               what was tested, with what numbers, and what was not
+eino sec verify                 verify the authorization record and the audit chain
+eino sec resume                 where the campaign stands, and the step after the last one
+eino sec report                 the report: markdown and json, evidence and audit head
 ```
 
-The demo project is a small Go module with a real bug (a retry loop that sleeps
-through its backoff). The scripted model reads the file, proposes the edit,
-runs `go test`, hits its quota, and the next provider finishes the answer. Every
-tool output in the demo is real.
+A finding is only written when the effect was real. The differential prover
+compares payload pairs and checks the page is stable before it claims; the
+enumeration prover compares an identity known to exist with two made-up ones;
+the redirect prover needs a Location header it can point at. A class that finds
+nothing says so, and a class that could not run says why.
 
-## What is not done
+Discovery reads what the target publishes: an OpenAPI or Swagger document at the
+usual paths gives endpoints, query parameters and body fields, and every row it
+produces is marked `spec_discovered` so "the tool knew where to look" is never
+read as "the tool found it". A target that publishes nothing gets crawled and
+seeded instead.
 
-- No session persistence: closing the TUI loses the conversation.
-- No MCP, no sub-agents, no image input.
-- Context compaction is a fixed truncation of old tool output, not a summary.
-- `e` opens `$EDITOR` but does not re-read the edited hunk for approval.
-- Only tested against the local mock gateway; no real OmniRoute or FreeLLMAPI
-  instance was available in this environment.
-- Windows is untested.
+## Measured, not claimed
+
+`eino sec bench` runs the tool against a target with known planted bugs and a
+control set, and reports precision, recall, a false positive rate over rows that
+are actually clean, requests and wall time. The current numbers on OWASP Juice
+Shop v20.5.0, unauthenticated, with the six seed URLs taken from the
+application's own route table:
+
+| arm | detected | missed | never tested | precision | recall | recall* | FPR | requests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crawl only | 0 | 0 | 5 | n/a | 0.000 | 0.000 | 0.000 (0 of 2) | 18 |
+| crawl + 6 seeds | 2 | 1 | 2 | 1.000 (2/2) | 0.667 (2/3) | 0.400 (2/5) | 0.000 (0 of 2) | 173 |
+
+Two of the five planted rows need an authenticated session, which is why the
+unauthenticated ceiling is 3 reachable rows and the tool finds 2 of those 3. The
+row it misses is an open redirect whose truth row cannot be scored as written:
+the application allows a redirect only when the URL contains an allowlisted
+string, so a bare offsite URL is refused with 406 by design. The full account,
+including the corrections to earlier numbers, is in `docs/secbench.md`.
+
+## Build from source
+
+Go 1.26 or newer:
+
+```sh
+git clone https://github.com/wesoff98-creator/EINO.git
+cd EINO
+go build -trimpath -ldflags="-s -w" -o eino .
+./eino sec --help
+```
+
+`go install github.com/wesoff98-creator/eino@latest` does not work, and the
+reason is structural rather than an oversight: go.mod carries
+`replace github.com/muesli/termenv => ./third_party/termenv`, a patched copy with
+a 150 ms terminal-query timeout, and Go refuses to install a module that carries
+replace directives. The replace cannot simply be dropped, because the theme code
+passes a termenv profile into glamour, whose public API is typed against the
+upstream module. Use the release binaries or the clone-and-build line above.
+
+## Use
+
+Only on systems you are authorised to test. The scope you sign is the record of
+that authorisation, and the tool will not act outside it.
