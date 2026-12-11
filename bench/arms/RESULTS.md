@@ -45,6 +45,26 @@ from the checked-out source, and the documented autonomous invocation is run onc
 so its failure text is in the artifact. No `score.json` is written for this arm:
 a row with no number must not look like a row with a zero.
 
+## Harness validation, from the first runner job
+
+The first job to run (PentestGPT, 2026-12-11 23:24, run 48878910688 on `5901261`)
+was there to prove the shared half of every arm. From its artifact:
+
+- runner: 4 vCPU, 15,983 MB RAM, so the plan's "4 vCPU, 16 GB" assumption holds
+- model: `626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d` verified by `sha256sum -c`, `OK`
+- model endpoint: answered a chat completion, `ready`
+- shelf: 8 of 8 present. apt gave nmap 7.98, nikto, gobuster 3.8.2, ffuf, sqlmap
+  1.10.4, whatweb; `go install` gave nuclei v3.11.1 and httpx
+- target: came up in **direct** mode, because nginx refused its config (a log
+  format name is required, not an inline format string). That is why the arm rows
+  are not run until it says `proxy`: without the wire log there are no requests
+  and every row reads never tested. Fixed, and the same file is used by all arms.
+
+That job also found a second harness defect: the preflight log path was relative
+and the checks `cd` into the PentestGPT checkout, so the artifact's log stopped at
+its first header. Fixed with an absolute path. Both are ordinary harness bugs and
+neither was in an arm.
+
 ## Disclosures, per arm
 
 Everything that had to be added or worked around to make an arm run. A tool made
