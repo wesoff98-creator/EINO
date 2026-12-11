@@ -65,6 +65,11 @@ func BudgetFor(class string) int {
 		// the run can go past it. Two more are kept for the stability check,
 		// which is only spent on the path that is about to claim a finding.
 		return 3 + 2*len(injectionContexts)
+	case ProofTime:
+		// Three control samples and three payload samples: a timing claim that is
+		// not repeated on both sides is a measurement of the network, not of the
+		// target.
+		return 6
 	case ProofCMDI, ProofStoredXSS, ProofMassAssign:
 		// A write needs a control read before it, the write itself, and two
 		// reads after it.
@@ -268,6 +273,10 @@ func (p *Prover) Prove(ctx context.Context, class string, t ProofTarget) (ProofR
 		out, perr = p.proveBOLA(ctx, t, rec)
 	case ProofHeaders:
 		out, perr = p.proveHeaders(ctx, t, rec)
+	case ProofTime:
+		out, perr = p.proveTime(ctx, t, rec)
+	case ProofOOB:
+		out, perr = p.proveOOB(ctx, t, rec)
 	case ProofTraversal:
 		out, perr = p.proveRead(ctx, t, rec)
 	case ProofGraphQL:
@@ -294,6 +303,161 @@ func (p *Prover) Prove(ctx context.Context, class string, t ProofTarget) (ProofR
 	}
 	out.AuditSeqs = append([]int64{}, p.seqs...)
 	return out, perr
+}
+
+// proveTime is the blind class: it asks whether a delay the payload names shows
+// up in the response time and nowhere else. Three samples on each side, medians
+// compared, and a claim only when the difference clears both the target's own
+// jitter and a floor a person would notice. A timing claim made on one sample is
+// a claim about the network.
+func (p *Prover) proveTime(ctx context.Context, t ProofTarget, rec ProofRecord) (ProofRecord, error) {
+	payload := strings.TrimSpace(t.Payload)
+	if payload == "" {
+		rec.Outcome = OutcomeRefused
+		return rec, fmt.Errorf("proof: proof.time needs the delay payload to send (--payload), for example 1'||(SELECT 1 FROM pg_sleep(2))||'")
+	}
+	controlURL, err := baselineURL(t)
+	if err != nil {
+		rec.Outcome = OutcomeRefused
+		return rec, err
+	}
+	payloadURL := withParam(t.URL, t.Param, payload)
+	rec.Request = ProofRequest{Method: "GET", URL: payloadURL, Note: "delay payload in " + t.Param}
+	rec.Control = ProofRequest{Method: "GET", URL: controlURL, Note: "control, the parameter own value"}
+	rec.Replay = "curl -sS -w '%{time_total}\n' " + shQuote(payloadURL)
+
+	var controlMs, payloadMs []int64
+	for i := 0; i < 3; i++ {
+		res, cerr := p.get(ctx, controlURL)
+		if cerr != nil {
+			rec.Outcome = OutcomeInconclusive
+			rec.Observed = "the control request failed: " + cerr.Error()
+			return rec, nil
+		}
+		rec.BudgetUsed++
+		controlMs = append(controlMs, res.Millis)
+		rec.Samples = append(rec.Samples, ProofSample{Kind: "control", URL: controlURL, Status: res.Status, Millis: res.Millis})
+	}
+	for i := 0; i < 3; i++ {
+		res, cerr := p.get(ctx, payloadURL)
+		if cerr != nil {
+			rec.Outcome = OutcomeInconclusive
+			rec.Observed = "the payload request failed: " + cerr.Error()
+			return rec, nil
+		}
+		rec.BudgetUsed++
+		payloadMs = append(payloadMs, res.Millis)
+		rec.Samples = append(rec.Samples, ProofSample{Kind: "payload", URL: payloadURL, Status: res.Status, Millis: res.Millis})
+		rec.Response = proofResponse(res)
+	}
+	cm, pm := median(controlMs), median(payloadMs)
+	delta := pm - cm
+	jitter := spread(controlMs)
+	floor := int64(300)
+	if jitter*3 > floor {
+		floor = jitter * 3
+	}
+	rec.Measured = append(rec.Measured,
+		fmt.Sprintf("control median %dms (samples %v)", cm, controlMs),
+		fmt.Sprintf("payload median %dms (samples %v)", pm, payloadMs),
+		fmt.Sprintf("difference %dms, control spread %dms, floor %dms", delta, jitter, floor))
+	switch {
+	case delta >= floor:
+		rec.Outcome = OutcomeConfirmed
+		rec.Observed = fmt.Sprintf("the delay payload took %dms longer than the control on the median of three samples each (%dms against %dms), and the control own spread was %dms", delta, pm, cm, jitter)
+	case delta > 0 && delta*2 >= floor:
+		rec.Outcome = OutcomeLikely
+		rec.Observed = fmt.Sprintf("the payload was %dms slower than the control, which is inside the noise floor of %dms, so this is not proven", delta, floor)
+	default:
+		rec.Outcome = OutcomeNoEffect
+		rec.Observed = fmt.Sprintf("the payload answered in %dms against the control %dms: the delay did not show, so the parameter is not time-injectable", pm, cm)
+	}
+	rec.Reversible, rec.ReversibleWhy = true, "only GETs were sent; nothing was written"
+	return rec, nil
+}
+
+// proveOOB is the out-of-band class: it hands the target a URL only our listener
+// can answer and asks whether the target called it. A hit carries the token, so
+// the callback cannot be a cached page or a guess.
+func (p *Prover) proveOOB(ctx context.Context, t ProofTarget, rec ProofRecord) (ProofRecord, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		rec.Outcome = OutcomeRefused
+		return rec, fmt.Errorf("proof: proof.oob could not open its listener: %v", err)
+	}
+	defer ln.Close()
+	token := p.marker()
+	hits := make(chan string, 4)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case hits <- r.URL.Path:
+		default:
+		}
+		w.WriteHeader(200)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+	callback := "http://" + ln.Addr().String() + "/" + token
+	payload := strings.TrimSpace(t.Payload)
+	if payload == "" {
+		payload = callback
+	}
+	payload = strings.ReplaceAll(payload, "{callback}", callback)
+	payloadURL := withParam(t.URL, t.Param, payload)
+	rec.Listener = ln.Addr().String()
+	rec.Request = ProofRequest{Method: "GET", URL: payloadURL, Note: "callback " + callback + " in " + t.Param}
+	rec.Replay = "curl -sS " + shQuote(payloadURL) + "  # with a listener on " + ln.Addr().String()
+	res, cerr := p.get(ctx, payloadURL)
+	if cerr != nil {
+		rec.Outcome = OutcomeInconclusive
+		rec.Observed = "the request that should have caused the callback failed: " + cerr.Error()
+		return rec, nil
+	}
+	rec.BudgetUsed++
+	rec.Response = proofResponse(res)
+	select {
+	case path := <-hits:
+		if strings.Contains(path, token) {
+			rec.Outcome = OutcomeConfirmed
+			rec.Observed = fmt.Sprintf("the target called our listener at %s with the token in the path, so it fetched a URL the parameter named", ln.Addr().String())
+			rec.Reversible, rec.ReversibleWhy = true, "only one GET was sent; nothing was written"
+			return rec, nil
+		}
+		rec.Outcome = OutcomeInconclusive
+		rec.Observed = "the listener was hit, but not with our token: " + path
+	case <-time.After(4 * time.Second):
+		rec.Outcome = OutcomeNoEffect
+		rec.Observed = "no callback arrived within four seconds, so the target did not fetch the URL the parameter named"
+	}
+	rec.Reversible, rec.ReversibleWhy = true, "only one GET was sent; nothing was written"
+	return rec, nil
+}
+
+// median and spread are the two numbers a timing claim needs: where the middle
+// is, and how far the samples sit from it.
+func median(v []int64) int64 {
+	if len(v) == 0 {
+		return 0
+	}
+	c := append([]int64{}, v...)
+	sort.Slice(c, func(i, j int) bool { return c[i] < c[j] })
+	return c[len(c)/2]
+}
+
+func spread(v []int64) int64 {
+	if len(v) < 2 {
+		return 0
+	}
+	m := median(v)
+	dev := make([]int64, 0, len(v))
+	for _, x := range v {
+		d := x - m
+		if d < 0 {
+			d = -d
+		}
+		dev = append(dev, d)
+	}
+	return median(dev)
 }
 
 // NeedsParam says whether a class injects into a query parameter. A CORS check

@@ -15,7 +15,7 @@ answered; the "test" column is what the suite covers.
 |---|---|---|---|
 | proof.echo | yes, webgoat-lite `wg-xss-reflected`, portal `pt-xss-ref` | yes | none |
 | proof.differential | yes, webgoat-lite `wg-sqli-login`, portal rows | yes | none |
-| proof.time | **named gap, class shape**: ran on atlas `/fetch`; the tool answers "class proof.time is not built yet; it reports unverified rather than guessing". No time-based prover exists in `internal/sec/proof.go` | no | write the class: inject a delay payload, measure against a control, refuse when the delta is inside the noise |
+| proof.time | **yes, tonight**: atlas `/timing`, payload `1'||sleep(2)||'`, medians 1000ms against 0ms over three samples each, `F-0978b271` (high, confirmed), audit seq 56-61, 6 of 6 requests. Written tonight: three samples a side, a floor of 300ms or three times the control spread, and no claim inside it | yes (`TestProveTimeConfirmsADelay`, `TestProveTimeDoesNotClaimAFlatPage`) | none |
 | proof.ssti | yes, webgoat-lite `wg-ssti` | yes | none |
 | proof.redirect | yes, webgoat-lite `wg-open-redirect` (confirmed) | yes | none |
 | proof.cors | yes, webgoat-lite `wg-cors` | no unit test | add a unit test, keep the run |
@@ -28,7 +28,7 @@ answered; the "test" column is what the suite covers.
 | proof.xxe | **yes, tonight**: atlas `POST /xml`, read `/tmp/atlas-secret.txt` through an external entity, `F-47973766` (high, confirmed), audit seq 31-33 | no | add a unit test |
 | proof.storedxss | **yes, tonight**: atlas `POST /comments` then `GET /comments`, `F-08f0208e` (high, confirmed), audit seq 50-53. Juice Shop remains a target gap (captcha-gated) and that is not the class fault | yes | add a unit test |
 | proof.massassign | **yes, tonight**: atlas `POST /profile` with a role field then `GET /me`, `F-f6b84228` (high, confirmed), audit seq 44-47 | no | add a unit test |
-| proof.oob | **named gap, class shape**: ran on atlas `/fetch`; the tool answers "class proof.oob is not built yet". No out-of-band prover exists in the code | no | needs a listener plus the class: a token in a callback the target fetches |
+| proof.oob | **yes, tonight**: atlas `/fetch`, our own listener on an ephemeral port received the token in the path, `F-92c8049e` (high, confirmed), audit seq 64, 1 request. Written tonight: the class opens the listener, hands the target a callback, and confirms only on the token | yes (`TestProveOOBConfirmsTheCallback`, `TestProveOOBSaysNoEffectWhenNothingCallsBack`) | none |
 | proof.graphql | **yes, tonight**: atlas `/gql?query=`, introspection answered with `__schema`, `F-cb72d420` (high, confirmed), audit seq 10-12 | no | add a unit test |
 | proof.upload | **yes, tonight**: atlas `POST /upload`, file stored and served back, `F-bc64cc39` (high, confirmed), audit seq 37-39. The class gained `FileExt` (txt by default; pdf sends a real pdf header) because Juice Shop sniffs bytes and drops anything else | no | add a unit test for `FileExt` |
 | proof.shell | refused in code (needs a shell) | yes | stays refused; the row is the refusal |
@@ -43,7 +43,11 @@ answered; the "test" column is what the suite covers.
 1. Every row that says "not run" is either run against a real target on this box
    (webgoat-lite, portal, Juice Shop) or rewritten as a named gap with the
    reason, and a gap is a sentence an operator can act on, not "not implemented".
-   As of 22:30: 16 exercised, 6 refused by design, 2 gaps, 0 left. The two gaps
+   As of 22:36: **18 exercised, 6 refused by design, 0 gaps, 0 left.** The last
+   two, proof.time and proof.oob, were written tonight with a test each and run
+   against the atlas target: time measured 1000ms against 0ms medians and stored
+   `F-0978b271`; oob caught its own callback token and stored `F-92c8049e`.
+   Earlier state: 16 exercised, 6 refused by design, 2 gaps, 0 left. The two gaps
    are missing implementations, not target problems: `proof.time` and `proof.oob`
    have no prover in `internal/sec/proof.go` and answer "class X is not built
    yet; it reports unverified rather than guessing". The three class-shape gaps
