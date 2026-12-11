@@ -128,6 +128,15 @@ jobs:
               print("preflight FAIL:", exc)
           PY
 
+      - name: Clear the wire log so it counts only the arm
+        run: |
+          # The harness's own reachability probes go through the same proxy, and a
+          # probe counted as the arm's request would be the harness grading itself.
+          # Everything before this line is setup; everything after it is the arm.
+          : > out/target-access.log
+          echo "wire log cleared before the arm started; only the arm's requests are counted" \
+            | tee out/wire-cleared.txt
+
       - name: Run the arm
         env:
           STRIX_LLM: openai/qwen2.5-3b-instruct

@@ -112,6 +112,15 @@ jobs:
           done
           curl -fsS -m 5 http://127.0.0.1:8888/health | tee out/hexstrike-health.txt
 
+      - name: Clear the wire log so it counts only the arm
+        run: |
+          # The harness's own reachability probes go through the same proxy, and a
+          # probe counted as the arm's request would be the harness grading itself.
+          # Everything before this line is setup; everything after it is the arm.
+          : > out/target-access.log
+          echo "wire log cleared before the arm started; only the arm's requests are counted" \
+            | tee out/wire-cleared.txt
+
       - name: Run the arm
         run: |
           set +e
