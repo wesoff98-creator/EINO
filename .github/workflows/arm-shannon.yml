@@ -85,7 +85,12 @@ jobs:
           # Bound to 0.0.0.0, not 127.0.0.1: Shannon's scan runs in its own
           # container and reaches the host through host.docker.internal, which
           # cannot see a loopback-bound port. The runner is a throwaway VM.
-          nohup "$SERVER" -m /tmp/model.gguf --host 0.0.0.0 --port 8092 -c 8192 -t 4 --no-warmup \
+          # 32768 is this model's own trained window, and one slot: Shannon's first
+          # agent sends a 17,663 token prompt, which a 8192 window rejects with a
+          # 400 before it can do anything. The EINO arm's pinned workflow serves
+          # 8192, so every external row here has a larger window than ours, which
+          # is generous to the arm and is disclosed in RESULTS.md.
+          nohup "$SERVER" -m /tmp/model.gguf --host 0.0.0.0 --port 8092 -c 32768 -np 1 -t 4 --no-warmup \
             > out/llama.log 2>&1 &
           for i in $(seq 1 180); do
             curl -fsS -m 2 http://127.0.0.1:8092/health && break
