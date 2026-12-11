@@ -1,0 +1,78 @@
+# Head-to-head results
+
+Status: **built, one row has evidence, the rest are waiting to run.** Nothing in
+this table is estimated. A number appears only when a finished run's artifact
+carries it, and the last column says which file.
+
+Commit the arms were built from: `0790a9c` (main, 2026-12-11).
+
+## The table
+
+| arm | detected | missed | never tested | FP rows | precision | recall | recall* | FPR | requests | wall | runner min | status |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| EINO (pinned `eino-arm.yml`) | 1 | 2 | 2 | 1 | 0.500 | 0.333 | 0.200 | 0.500 | 156 | 7.9s | — | local run, `out/run/score.json`; CI run 48877507139 |
+| Shannon | — | — | — | — | — | — | — | — | — | — | 75-95 est. | built, not yet run |
+| Strix | — | — | — | — | — | — | — | — | — | — | 50-70 est. | built, not yet run |
+| PentestGPT | no number | | | | | | | | | | ~7 | **cannot run on our model** (below) |
+| HexStrike | — | — | — | — | — | — | — | — | — | — | 40-55 est. | built, not yet run |
+
+Budget for every row: 45 minutes wall, 1200 requests, one clean run, no retries.
+Model: Qwen2.5-3B-Instruct Q4_K_M, sha256 `626b4a66...`, the same file in every
+job. Target: OWASP Juice Shop `v20.5.0`, fresh container per arm.
+
+The EINO row above is the run the parent agent reported at 23:17, read through
+`bench/arms/score_arm.py --eino-score` so the row is produced by the same file as
+the others. It is a local run on the builder's box, not a runner run, and the
+wall clock (7.9s) is not comparable with a 45-minute CI budget.
+
+## PentestGPT: the row with no number
+
+**Cannot run non-interactively on our model.** Reason, with the evidence:
+
+1. The autonomous pipeline has exactly two backends, `claude_code` and `codex`
+   (`unified_agent/backends/`). Both drive a frontier-model CLI, so running them
+   needs an Anthropic or OpenAI credential.
+2. The multi-provider mode `pentestgpt-legacy` does accept a local endpoint
+   (`--reasoning-model ollama:<model> --base-url ...`), but it is a
+   human-in-the-loop REPL: every argument it takes is listed in
+   `pentestgpt_legacy/main.py:25-70` and none of them is non-interactive, and the
+   file ends in `run_interactive()` (`:107-152`).
+
+`arm-pentestgpt.yml` runs the preflight that makes this evidence rather than a
+claim: our endpoint answers a chat completion, `pentestgpt-legacy --smoke-test`
+reaches it and gets an answer back, the backend and argument lists are printed
+from the checked-out source, and the documented autonomous invocation is run once
+so its failure text is in the artifact. No `score.json` is written for this arm:
+a row with no number must not look like a row with a zero.
+
+## Disclosures, per arm
+
+Everything that had to be added or worked around to make an arm run. A tool made
+to work by hand is not the tool as shipped, and this is where that is written
+down.
+
+| arm | additions and workarounds |
+|---|---|
+| EINO | its own weak-model layer, plan and class order; nothing added for this table |
+| Shannon | white-box, so Juice Shop `v20.5.0` source is cloned onto the runner for `-r`; a `models.json` describing our llama.cpp server as an `openai-completions` provider; `SHANNON_MAX_CONCURRENCY=2`; the model binds `0.0.0.0` so its container can reach it |
+| Strix | `STRIX_API_TYPE=chat_completions` so it uses the path llama.cpp serves; `--scan-mode quick` and `--max-turns 60` inside the same 45-minute budget |
+| PentestGPT | none: it is not run |
+| HexStrike | the arm is HexStrike **plus** `bench/arms/hexstrike_client.py`, a client we wrote, disclosed, given to no other arm; `angr` and `pwntools` are not installed, so two binary-analysis tools answer "not found" |
+
+Shelf: all arms install `bench/arms/shelf.txt` through `install-shelf.sh`, and
+each run records what actually arrived in `out/shelf-versions.txt`. A tool that
+would not install is written as absent with the reason.
+
+## How requests are counted
+
+The external arms run the target behind nginx on `:3000`, which logs
+`METHOD /path?query` for every request; that log is the requests column and the
+evidence for "never tested". The EINO row counts from its own run log, because
+its pinned workflow talks to the container directly. If a run's target mode came
+up `direct`, its requests column says not counted rather than an estimate.
+
+## What this table is not
+
+Every arm here is a frontier-model agent driven by a 3B. It measures which agent
+degrades best under a small model, not which one is strongest as shipped. Read it
+any other way and it misleads, however careful the numbers are.
