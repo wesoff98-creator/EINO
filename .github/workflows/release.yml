@@ -1,0 +1,80 @@
+# The release binaries, built on the architecture they are for and executed
+# there before they are uploaded. A cross-compiled binary nobody ran is a guess:
+# the arm64 job builds on a real aarch64 runner, runs the binary, and only then
+# hands it over as the release asset.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: version tag to build (the binary reports it)
+        required: false
+        default: v0.1.0
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+      - name: Record the machine
+        run: |
+          mkdir -p dist
+          uname -m | tee dist/uname.txt
+          go version | tee -a dist/uname.txt
+      - name: Build, statically
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/eino-linux-arm64 .
+          file dist/eino-linux-arm64 | tee dist/file.txt
+          sha256sum dist/eino-linux-arm64 | tee dist/eino-linux-arm64.sha256
+      - name: Run it on this machine before anyone else does
+        run: |
+          chmod +x dist/eino-linux-arm64
+          ./dist/eino-linux-arm64 version | tee dist/proof-version.txt
+          ./dist/eino-linux-arm64 --help | head -5 | tee dist/proof-help.txt
+          ./dist/eino-linux-arm64 sec --help | head -8 | tee dist/proof-sec-help.txt
+      - name: Tarball
+        run: |
+          tar -czf dist/eino-linux-arm64.tar.gz -C dist eino-linux-arm64
+          sha256sum dist/eino-linux-arm64.tar.gz | tee dist/eino-linux-arm64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eino-linux-arm64
+          path: dist/
+          retention-days: 30
+
+  amd64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+      - name: Record the machine
+        run: |
+          mkdir -p dist
+          uname -m | tee dist/uname.txt
+          go version | tee -a dist/uname.txt
+      - name: Build, statically
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/eino-linux-amd64 .
+          file dist/eino-linux-amd64 | tee dist/file.txt
+          sha256sum dist/eino-linux-amd64 | tee dist/eino-linux-amd64.sha256
+      - name: Run it on this machine before anyone else does
+        run: |
+          chmod +x dist/eino-linux-amd64
+          ./dist/eino-linux-amd64 version | tee dist/proof-version.txt
+          ./dist/eino-linux-amd64 --help | head -5 | tee dist/proof-help.txt
+          ./dist/eino-linux-amd64 sec --help | head -8 | tee dist/proof-sec-help.txt
+      - name: Tarball
+        run: |
+          tar -czf dist/eino-linux-amd64.tar.gz -C dist eino-linux-amd64
+          sha256sum dist/eino-linux-amd64.tar.gz | tee dist/eino-linux-amd64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eino-linux-amd64
+          path: dist/
+          retention-days: 30

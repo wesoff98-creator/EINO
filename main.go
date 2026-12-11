@@ -1,4 +1,8 @@
-// EINO is a terminal coding agent that keeps working when a free model runs out.
+// EINO is two things in one binary: a terminal security agent for pentests the
+// operator is authorised to run (eino sec), and a coding agent that keeps
+// working when a free model runs out. The first line of the help says both,
+// because someone who installs this to do a pentest should not have to read a
+// coding agent's description to find out he has the right tool.
 package main
 
 import (
@@ -106,10 +110,13 @@ func main() {
 }
 
 func usage() {
-	fmt.Print(`eino — a terminal coding agent that keeps working when a free model runs out
+	fmt.Print(`eino — a terminal security agent for pentests you are authorised to run (eino sec),
+        and a coding agent that keeps working when a free model runs out
 
 usage:
-  eino                     open the TUI in the current directory
+  eino sec ...             the security tool: scope, scan, params, proof, bench, report
+  eino sec ui              the security console, over the engagements in ~/.eino/sec
+  eino                     open the coding TUI in the current directory
   eino connect             provider screen: detect gateways, models, quota
   eino run "<task>"        run one task without the TUI
   eino doctor              probe every provider and report
