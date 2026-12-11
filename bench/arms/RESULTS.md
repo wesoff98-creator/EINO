@@ -20,6 +20,12 @@ Budget for every row: 45 minutes wall, 1200 requests, one clean run, no retries.
 Model: Qwen2.5-3B-Instruct Q4_K_M, sha256 `626b4a66...`, the same file in every
 job. Target: OWASP Juice Shop `v20.5.0`, fresh container per arm.
 
+One serving difference, in the arm's favour: the external arms serve the model at
+its own trained window of 32,768 tokens with one slot, because Shannon's first
+agent sends a 17,663-token prompt and a 8192 window rejects it with a 400 before
+the agent can do anything. The EINO arm's pinned workflow serves 8192. A larger
+window can only help an arm, so this is not a way to flatter ours.
+
 The EINO row above is the official runner row (run 48880226793, head 363dfa0),
 crawl plus six seeds, read through `bench/arms/score_arm.py --eino-score` so it is
 produced by the same file as the other rows. Its requests come from EINO's own run
@@ -77,6 +83,25 @@ and the checks `cd` into the PentestGPT checkout, so the artifact's log stopped 
 its first header. Fixed with an absolute path. Both are ordinary harness bugs and
 neither was in an arm.
 
+### Getting Shannon to start at all, in four runs
+
+Shannon is the arm that needed work to be measurable, and each attempt is in the
+record because the row depends on what was changed to make it run.
+
+| run | what happened | what it proved |
+|---|---|---|
+| 48880867418 | scan failed, `AgentExecutionError`, 2m11s | llama.cpp logged **zero** requests: the worker never reached the model. Not the 3B's fault, wiring |
+| 48883388875 | same failure, worker log now collected | `runPreflightValidation` failed 3x with "provider rejected the model request", 33s per attempt, still no request at the server: a name that never arrives is a name that did not resolve |
+| 48884822291 | preflight passed the model, failed the target | model reached at the host's docker0 address (first real requests in llama.cpp's log); the kept worker's `extra_hosts` holds only the runner's hostname, so `host.docker.internal` is not in its hosts file at all |
+| 48887228428 | scan started, pre-recon failed | llama.cpp answered 22 slot events, then a 400: "request (17663 tokens) exceeds the available context size (8192 tokens)" |
+
+What that means for the row, and is disclosed with it: Shannon's worker cannot use
+a hostname on a GitHub runner, so both the model and the target are given as the
+host's docker0 address, and the artifact records both URLs (`out/model-host.txt`).
+And the model is served at 32,768 tokens rather than the 8192 the EINO workflow
+serves, because a 17.6k prompt is a normal pre-recon prompt. Neither change is to
+the tool: they are the address and the window it is served.
+
 ## Disclosures, per arm
 
 Everything that had to be added or worked around to make an arm run. A tool made
@@ -86,7 +111,7 @@ down.
 | arm | additions and workarounds |
 |---|---|
 | EINO | its own weak-model layer, plan and class order; nothing added for this table |
-| Shannon | white-box, so Juice Shop `v20.5.0` source is cloned onto the runner for `-r`; a `models.json` describing our llama.cpp server as an `openai-completions` provider; `SHANNON_MAX_CONCURRENCY=2`; the model binds `0.0.0.0` so its container can reach it |
+| Shannon | white-box, so Juice Shop `v20.5.0` source is cloned onto the runner for `-r`; a `models.json` describing our llama.cpp server as an `openai-completions` provider; `SHANNON_MAX_CONCURRENCY=2`; the model binds `0.0.0.0` so its container can reach it; **model and target given as the host's docker0 IP**, because the worker's `extra_hosts` on a runner carries only the runner's hostname and `host.docker.internal` does not resolve inside it; **32,768-token context**, because its pre-recon prompt is 17,663 tokens |
 | Strix | `STRIX_API_TYPE=chat_completions` so it uses the path llama.cpp serves; `--scan-mode quick` and `--max-turns 60` inside the same 45-minute budget |
 | PentestGPT | none: it is not run |
 | HexStrike | the arm is HexStrike **plus** `bench/arms/hexstrike_client.py`, a client we wrote, disclosed, given to no other arm; `angr` and `pwntools` are not installed, so two binary-analysis tools answer "not found" |

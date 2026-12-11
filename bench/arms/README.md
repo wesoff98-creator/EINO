@@ -91,6 +91,12 @@ unmapped so the generosity is visible.
 - **Non-interactive:** `shannon start -u <url> -r <repo> --models-config ... -y
   --follow`, `shannon status --json`, `shannon logs`. `--validate-model` runs
   first as the preflight.
+- **Addresses:** its scan runs in a container, and on a GitHub runner that
+  container's `extra_hosts` holds only the runner's own hostname, so
+  `host.docker.internal` does not resolve inside it. Both the model and the target
+  are therefore given as the host's docker0 address, and the artifact records the
+  two URLs the scan was pointed at. The probe step asks a container on a
+  user-defined network for the same two addresses before the scan starts.
 - **Additions, disclosed:** Shannon is white-box and requires `-r`, so the job
   clones Juice Shop `v20.5.0` source onto the runner. `SHANNON_MAX_CONCURRENCY=2`
   because one 3B is the whole model: more agents at once would measure the queue.
