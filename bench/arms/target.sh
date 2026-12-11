@@ -62,8 +62,10 @@ http {
   fastcgi_temp_path /tmp/nginx-fastcgi;
   uwsgi_temp_path /tmp/nginx-uwsgi;
   scgi_temp_path /tmp/nginx-scgi;
-  # access_log takes a format NAME, not an inline format string. Naming it is
-  # the difference between a wire log and nginx refusing to start.
+  # access_log takes the NAME of a format declared by log_format. Both halves
+  # are needed: naming a format that was never declared is also a startup error,
+  # which is how this failed twice before it was caught.
+  log_format wire '\$request_method \$request_uri';
   access_log $OUT/target-access.log wire;
   server {
     listen 3000;

@@ -164,7 +164,16 @@ def tried_from_requests(reqs: list[str]) -> dict[tuple[str, str], list[str]]:
 def score_external(args) -> dict:
     truth = load_truth(args.truth)
     findings = load_findings(args.findings)
-    if args.wire_log and os.path.exists(args.wire_log):
+    # target-mode.txt is written by bench/arms/target.sh. When it says "direct"
+    # the proxy never came up, so the access log is an empty file that means
+    # "nobody was watching", not "no requests were sent": the difference between a
+    # measured zero and a measurement nobody took.
+    mode = ""
+    if args.wire_log:
+        mode_file = os.path.join(os.path.dirname(os.path.abspath(args.wire_log)), "target-mode.txt")
+        if os.path.exists(mode_file):
+            mode = open(mode_file, encoding="utf-8").read().strip()
+    if args.wire_log and os.path.exists(args.wire_log) and mode != "direct":
         reqs = requests_from_wire(args.wire_log, args.wire_base)
         tried_source = "wire"
         req_path = args.wire_log
@@ -178,6 +187,11 @@ def score_external(args) -> dict:
         req_path = ""
 
     tried = tried_from_requests(reqs)
+    # A target with no wire log is not a target that received no requests. Saying
+    # "0 requests, 5 never tested" for a run whose proxy never came up would be a
+    # measurement nobody took, dressed as a result, so the row is marked
+    # unmeasured instead and recall is left empty.
+    measured = tried_source != "none"
     used = set()
     rows_out = []
     detected = missed = not_tested = clean_ok = false_pos = 0
@@ -217,6 +231,9 @@ def score_external(args) -> dict:
                 if row.get("class") and row["class"] not in out["caught_by"]:
                     out["note"] = f"caught by {', '.join(out['caught_by'])}; the row names {row['class']}"
                 tp_findings += len(matched)
+            elif not measured:
+                out["status"] = "unmeasured"
+                out["note"] = "no wire log for this run, so whether this row was tested is unknown"
             elif tried_classes:
                 out["status"] = "missed"
                 missed += 1
@@ -256,8 +273,8 @@ def score_external(args) -> dict:
 
     precision = tp_findings / (tp_findings + fp_findings) if (tp_findings + fp_findings) else 0.0
     tested = positives - not_tested
-    recall = detected / tested if tested else 0.0
-    recall_all = detected / positives if positives else 0.0
+    recall = detected / tested if (tested and measured) else None
+    recall_all = detected / positives if (positives and measured) else None
     fpr = fp_findings / clean_rows if clean_rows else 0.0
 
     return {
@@ -268,8 +285,10 @@ def score_external(args) -> dict:
         "model": args.model,
         "started_at": args.started_at,
         "wall_seconds": args.wall,
-        "requests": len(reqs),
-        "requests_source": req_path or "not counted",
+        "measured": measured,
+        "target_mode": mode or "unknown",
+        "requests": len(reqs) if measured else None,
+        "requests_source": req_path if measured else "not counted: no wire log for this run",
         "tried_from": tried_source,
         "truth_rows": len(truth),
         "positives": positives,
@@ -283,8 +302,8 @@ def score_external(args) -> dict:
         "false_positive_findings": fp_findings,
         "unknown_findings": len(unknown),
         "precision": round(precision, 4),
-        "recall": round(recall, 4),
-        "recall_counting_untested_as_missed": round(recall_all, 4),
+        "recall": None if recall is None else round(recall, 4),
+        "recall_counting_untested_as_missed": None if recall_all is None else round(recall_all, 4),
         "false_positive_rate": round(fpr, 4),
         "rows": rows_out,
         "unknown": unknown,
@@ -327,6 +346,7 @@ def render(s: dict) -> str:
         f"recall         {s.get('recall')}",
         f"recall*        {s.get('recall_counting_untested_as_missed')}",
         f"FPR            {s.get('false_positive_rate')}",
+        f"measured       {s.get('measured')}",
         f"requests       {s.get('requests')} ({s.get('requests_source')})",
         f"wall seconds   {s.get('wall_seconds')}",
     ]

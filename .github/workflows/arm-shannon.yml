@@ -4,6 +4,10 @@
 # Everything the arm needs is in the job: the model, the target and Shannon's own
 # worker container. Nothing here is a number this workflow invents; it runs the
 # arm, keeps the arm's own logs, and hands them to bench/arms/score_arm.py.
+#
+# The model environment lives at job level on purpose: the preflight, the scan and
+# the diagnostics all read it, and the first run failed its --validate-model step
+# only because the credential was set on one step and not the others.
 name: arm-shannon
 
 on:
@@ -20,6 +24,16 @@ env:
   LLAMA_RELEASE: b13171
   SHANNON_VERSION: 3.7.0
   REQUEST_CAP: "1200"
+  SHANNON_AI_MODEL: local:qwen2.5-3b-instruct
+  SHANNON_AI_API_KEY: local-no-key-required
+  # One 3B behind one llama.cpp process: two agents at once is the most the
+  # endpoint can serve without the queue becoming the measurement.
+  SHANNON_MAX_CONCURRENCY: "2"
+  SHANNON_AGENT_TIMEOUT_HOURS: "1"
+  # Documented flag: persists a bounded, sanitized snippet of a failed provider
+  # turn to the workspace's error.log. On by default for an arm run, because a
+  # failed turn is exactly what a row has to be able to explain.
+  SHANNON_DEBUG_PROVIDER_ERRORS: "1"
 
 jobs:
   arm:
@@ -41,6 +55,7 @@ jobs:
           } | tee out/arm.txt
           nproc | tee out/cpu.txt
           free -m | tee -a out/cpu.txt
+          df -h / | tee -a out/cpu.txt
           docker version --format '{{.Server.Version}}' | tee -a out/cpu.txt
 
       - uses: actions/setup-node@v4
@@ -76,13 +91,13 @@ jobs:
             curl -fsS -m 2 http://127.0.0.1:8092/health && break
             sleep 1
           done
-          curl -fsS http://127.0.0.1:8092/v1/models | tee out/models.json
+          curl -fsS http://127.0.0.1:8092/v1/models | tee out/llama-models.json
 
       - name: Start the target behind a wire log
         run: |
           chmod +x bench/arms/target.sh
           ./bench/arms/target.sh out 2>&1 | tee out/target-start.log
-          cat out/target-mode.txt
+          echo "target mode: $(cat out/target-mode.txt)"
 
       - name: Install the shelf
         run: |
@@ -102,6 +117,20 @@ jobs:
             "$RUNNER_TEMP/juice-shop" 2>&1 | tail -3 | tee out/juice-clone.log
           git -C "$RUNNER_TEMP/juice-shop" rev-parse HEAD | tee -a out/juice-clone.log
 
+      - name: Prove a container can reach the model and the target
+        run: |
+          # The scan runs in Shannon's worker container, so the addresses that
+          # matter are the ones a container sees. This is the check whose absence
+          # let the first run fail with no model request at all.
+          set +e
+          docker run --rm --add-host host.docker.internal:host-gateway curlimages/curl:latest \
+            -sS -m 20 -o /dev/null -w 'model_http=%{http_code}\n' \
+            http://host.docker.internal:8092/v1/models 2>&1 | tee out/probe.txt
+          docker run --rm --add-host host.docker.internal:host-gateway curlimages/curl:latest \
+            -sS -m 20 -o /dev/null -w 'target_http=%{http_code}\n' \
+            http://host.docker.internal:3000/ 2>&1 | tee -a out/probe.txt
+          cat out/probe.txt
+
       - name: Preflight the model configuration
         run: |
           # --validate-model stops after the provider/credential/catalogue checks,
@@ -115,13 +144,6 @@ jobs:
           echo "validate exit: $?" | tee -a out/shannon-validate.log
 
       - name: Run the arm
-        env:
-          SHANNON_AI_MODEL: local:qwen2.5-3b-instruct
-          SHANNON_AI_API_KEY: local-no-key-required
-          # One 3B behind one llama.cpp process: two agents at once is the most
-          # the endpoint can serve without the queue becoming the measurement.
-          SHANNON_MAX_CONCURRENCY: "2"
-          SHANNON_AGENT_TIMEOUT_HOURS: "1"
         run: |
           set +e
           START=$(date +%s)
@@ -130,11 +152,23 @@ jobs:
             -r "$RUNNER_TEMP/juice-shop" \
             --models-config "$PWD/bench/arms/models.json" \
             -o "$PWD/out/shannon-deliverables" \
-            -w juice-arm -y --follow 2>&1 | tee out/shannon.log
+            -w juice-arm -y --follow --keep-container 2>&1 | tee out/shannon.log
           echo "run exit: $?" | tee -a out/shannon.log
           echo $(( $(date +%s) - START )) > out/wall.txt
           shannon status --json > out/shannon-status.json 2>&1 || true
-          tail -40 out/shannon-status.json || true
+
+      - name: Collect the arm's own logs
+        if: always()
+        run: |
+          set +e
+          docker ps -a > out/docker-ps.txt 2>&1
+          for c in $(docker ps -aq --filter ancestor=keygraph/shannon:${SHANNON_VERSION}); do
+            echo "=== container $c ==="
+            docker logs --tail 400 "$c" 2>&1
+          done | tee out/shannon-container.log
+          find "$HOME/.shannon" -maxdepth 4 -type f 2>/dev/null | head -60 | tee out/shannon-home-files.txt
+          find "$HOME/.shannon" -name 'error.log' -print -exec tail -60 {} \; 2>/dev/null | tee out/shannon-home-errors.log
+          timeout 60 shannon logs juice-arm 2>&1 | tail -100 | tee out/shannon-logs-tail.txt
 
       - name: Collect the arm's deliverables
         if: always()
