@@ -11,8 +11,8 @@ Commit the arms were built from: `0790a9c` (main, 2026-12-11).
 | arm | detected | missed | never tested | FP rows | precision | recall | recall* | FPR | requests | wall | runner min | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | EINO (pinned `eino-arm.yml`) | 2 | 1 | 2 | 0 | 1.000 | 0.667 | 0.400 | 0.000 | 173 | 1.78s | — | official runner row, run 48880226793, head 363dfa0 |
-| Shannon | 0.000 | n/a | 0.000 | 0.000 | 4, none of them scan traffic | 905s | 5 of 5 | **could not run on the same model**: pre-recon output validation failed 3x (run 48888023758) |
-| Strix | no number | | | | | | | | | | 50-70 est. | harness fault before Strix started (run 48889050484), fixed, needs a rerun |
+| Shannon | n/a | n/a | n/a | n/a | 4, none of them scan traffic | 905s | 5 of 5 | **could not run on the same model**: pre-recon output validation failed 3x (run 48888023758) |
+| Strix | n/a | n/a | n/a | n/a | 0 | 113s | 5 of 5 | **could not run on the same model**: its first request is 57,988 tokens and the model's trained window is 32,768 (run 48892394601) |
 | PentestGPT | no number | | | | | | | | | | ~7 | **cannot run on our model** (below) |
 | HexStrike | — | — | — | — | — | — | — | — | — | — | 40-55 est. | built, not yet run |
 
@@ -62,15 +62,32 @@ and the target, a 32,768-token window, and concurrency 2. None of it touches
 Shannon's own code, and none of it changed the outcome: the model answered and
 Shannon would not accept the answer.
 
-## Strix: a harness fault, no row, no blame
+## Strix: two runs, one harness fault and one real limit
 
-Strix's first run never started Strix. It died 78 seconds in, at the step that
-starts the target, with `./bench/arms/target.sh: line 92: out/target-access.log:
-Permission denied`: nginx creates the access log as root and the script then tried
-to truncate it as the runner. One line, fixed in `target.sh` (the log is created by
-the runner before nginx starts and truncated with `sudo` afterwards). It is not
-evidence about Strix in either direction, so it gets no row and no number, and it
-gets one rerun.
+The first run (48889050484) never started Strix: it died 78 seconds in at the step
+that starts the target, with `./bench/arms/target.sh: line 92:
+out/target-access.log: Permission denied`, because nginx creates the access log as
+root and the script truncated it as the runner. That was mine, one line, fixed.
+
+The second run (48892394601) got all the way to Strix and Strix could not run on
+this model:
+
+```
+openai.BadRequestError: Error code: 400 - {'error': {'code': 400,
+  'message': 'request (57988 tokens) exceeds the available context size (32768 tokens)',
+  'type': 'exceed_context_size_error', 'n_prompt_tokens': 57988, 'n_ctx': 32768}}
+```
+
+57,988 tokens in Strix's first request against a model whose own trained window is
+32,768. There is no window this model can serve that would hold it, and serving
+beyond the trained window is a different model configuration, not a bigger one.
+Its `run.json` confirms the rest of the arm was set up correctly: `non_interactive:
+true`, `scan_mode: quick`, the target rewritten to host.docker.internal:3000, and
+`llm_usage.requests: 0`, which is Strix's own count of completed model requests.
+
+So Strix's row is **could not run on the same model**, with that error as the
+evidence. No number, no blame on the harness this time, and no third attempt: the
+wall is the model, not the wiring.
 
 ## PentestGPT: the row with no number
 
