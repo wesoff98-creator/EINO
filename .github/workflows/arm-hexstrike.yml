@@ -1,0 +1,147 @@
+# Arm 4 of the head-to-head: HexStrike (0x4m4/hexstrike-ai).
+#
+# HexStrike is an MCP/REST server of security tools with no model in it, so the
+# arm is HexStrike plus the small client in bench/arms/hexstrike_client.py. That
+# client is part of the arm and the row says so: it chooses nothing itself, it
+# asks our model for one command per turn and runs it through HexStrike's own
+# generic tool endpoint.
+#
+# The shelf is installed from bench/arms/shelf.txt, the same file the EINO arm
+# reads, so both arms have the same tools on PATH.
+name: arm-hexstrike
+
+on:
+  workflow_dispatch:
+    inputs:
+      wall:
+        description: wall clock for the arm, seconds
+        required: false
+        default: "2400"
+
+env:
+  MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf
+  MODEL_SHA256: 626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d
+  LLAMA_RELEASE: b13171
+  REQUEST_CAP: "1200"
+
+jobs:
+  arm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the runner and the budget
+        run: |
+          mkdir -p out
+          {
+            echo "arm: hexstrike"
+            echo "commit: $GITHUB_SHA"
+            echo "model_sha256: $MODEL_SHA256"
+            echo "request_cap: $REQUEST_CAP"
+            echo "wall_seconds: ${{ inputs.wall }}"
+          } | tee out/arm.txt
+          nproc | tee out/cpu.txt
+          free -m | tee -a out/cpu.txt
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch and pin the model
+        run: |
+          curl -L --fail -o /tmp/model.gguf "$MODEL_URL"
+          echo "$MODEL_SHA256  /tmp/model.gguf" | sha256sum -c - | tee out/model.sha256
+
+      - name: Build llama.cpp server
+        run: |
+          curl -L --fail -o /tmp/llama.tgz \
+            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_RELEASE}/llama-${LLAMA_RELEASE}-bin-ubuntu-x64.tar.gz"
+          mkdir -p /tmp/llama && tar xzf /tmp/llama.tgz -C /tmp/llama
+          find /tmp/llama -name 'llama-server' -type f | head -1 | tee out/llama-server.path
+
+      - name: Start the model
+        run: |
+          SERVER=$(cat out/llama-server.path)
+          nohup "$SERVER" -m /tmp/model.gguf --host 0.0.0.0 --port 8092 -c 8192 -t 4 --no-warmup \
+            > out/llama.log 2>&1 &
+          for i in $(seq 1 180); do
+            curl -fsS -m 2 http://127.0.0.1:8092/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8092/v1/models | tee out/models.json
+
+      - name: Start the target behind a wire log
+        run: |
+          chmod +x bench/arms/target.sh
+          ./bench/arms/target.sh out 2>&1 | tee out/target-start.log
+          cat out/target-mode.txt
+
+      - name: Install the shelf
+        run: |
+          chmod +x bench/arms/install-shelf.sh
+          ./bench/arms/install-shelf.sh out/shelf-versions.txt 2>&1 | tail -30
+
+      - name: Install HexStrike
+        run: |
+          git clone --depth 1 https://github.com/0x4m4/hexstrike-ai.git /tmp/hexstrike 2>&1 | tail -2 | tee out/hexstrike-clone.log
+          git -C /tmp/hexstrike rev-parse HEAD | tee -a out/hexstrike-clone.log
+          python3 -m venv /tmp/hexvenv
+          # The modules hexstrike_server.py imports at module level. angr and
+          # pwntools are imported lazily inside two binary-analysis tools, so
+          # they are not installed and those two tools would answer "not found":
+          # that is recorded in the row rather than hidden.
+          /tmp/hexvenv/bin/pip install --quiet flask psutil requests aiohttp beautifulsoup4 \
+            selenium mitmproxy fastmcp 2>&1 | tail -5 | tee out/hexstrike-install.log
+          /tmp/hexvenv/bin/python -c "import flask, fastmcp, selenium, mitmproxy; print('imports ok')" | tee -a out/hexstrike-install.log
+
+      - name: Start HexStrike
+        run: |
+          nohup /tmp/hexvenv/bin/python /tmp/hexstrike/hexstrike_server.py --port 8888 \
+            > out/hexstrike-server.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS -m 2 http://127.0.0.1:8888/health; then break; fi
+            sleep 1
+          done
+          curl -fsS -m 5 http://127.0.0.1:8888/health | tee out/hexstrike-health.txt
+
+      - name: Run the arm
+        run: |
+          set +e
+          START=$(date +%s)
+          stdbuf -oL -eL timeout --signal=TERM 3000 /tmp/hexvenv/bin/python \
+            bench/arms/hexstrike_client.py \
+            --endpoint http://127.0.0.1:8888 \
+            --model-endpoint http://127.0.0.1:8092/v1 \
+            --model qwen2.5-3b-instruct \
+            --target http://127.0.0.1:3000 \
+            --set bench/sets/juice-shop.json \
+            --out out/hexstrike \
+            --wall "${{ inputs.wall }}" --max-turns 40 --request-cap "$REQUEST_CAP" \
+            --wire-log out/target-access.log 2>&1 | tee out/hexstrike.log
+          echo "run exit: $?" | tee -a out/hexstrike.log
+          echo $(( $(date +%s) - START )) > out/wall.txt
+          curl -fsS -m 5 http://127.0.0.1:8888/telemetry | tee out/hexstrike-telemetry.json || true
+
+      - name: Normalize and score
+        if: always()
+        run: |
+          set +e
+          cp out/hexstrike/findings.jsonl out/findings.jsonl 2>/dev/null || : > out/findings.jsonl
+          WALL=$(cat out/wall.txt 2>/dev/null || echo 0)
+          python3 bench/arms/score_arm.py --arm hexstrike \
+            --truth bench/truth/juice-shop.jsonl \
+            --findings out/findings.jsonl \
+            --wire-log out/target-access.log \
+            --wall "$WALL" --out out/score.json 2>&1 | tee out/score.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-hexstrike-${{ github.run_id }}
+          path: out/
+          retention-days: 30

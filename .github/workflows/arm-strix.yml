@@ -1,0 +1,160 @@
+# Arm 2 of the head-to-head: Strix (usestrix/strix), on the same runner, the same
+# pinned model and the same target as the EINO arm.
+#
+# Strix runs its tools in its own sandbox container and rewrites a localhost
+# target to host.docker.internal itself (strix/interface/scan_setup.py), so the
+# target URL is the plain one and the sandbox finds the wire-logged proxy.
+name: arm-strix
+
+on:
+  workflow_dispatch:
+    inputs:
+      wall:
+        description: wall clock for the arm, seconds
+        required: false
+        default: "2700"
+
+env:
+  MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf
+  MODEL_SHA256: 626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d
+  LLAMA_RELEASE: b13171
+  STRIX_VERSION: 1.8.0
+  REQUEST_CAP: "1200"
+
+jobs:
+  arm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the runner and the budget
+        run: |
+          mkdir -p out
+          {
+            echo "arm: strix"
+            echo "commit: $GITHUB_SHA"
+            echo "strix: $STRIX_VERSION"
+            echo "model_sha256: $MODEL_SHA256"
+            echo "request_cap: $REQUEST_CAP"
+            echo "wall_seconds: ${{ inputs.wall }}"
+          } | tee out/arm.txt
+          nproc | tee out/cpu.txt
+          free -m | tee -a out/cpu.txt
+          docker version --format '{{.Server.Version}}' | tee -a out/cpu.txt
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch and pin the model
+        run: |
+          curl -L --fail -o /tmp/model.gguf "$MODEL_URL"
+          echo "$MODEL_SHA256  /tmp/model.gguf" | sha256sum -c - | tee out/model.sha256
+          ls -l /tmp/model.gguf | tee -a out/model.sha256
+
+      - name: Build llama.cpp server
+        run: |
+          curl -L --fail -o /tmp/llama.tgz \
+            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_RELEASE}/llama-${LLAMA_RELEASE}-bin-ubuntu-x64.tar.gz"
+          mkdir -p /tmp/llama && tar xzf /tmp/llama.tgz -C /tmp/llama
+          find /tmp/llama -name 'llama-server' -type f | head -1 | tee out/llama-server.path
+
+      - name: Start the model
+        run: |
+          SERVER=$(cat out/llama-server.path)
+          nohup "$SERVER" -m /tmp/model.gguf --host 0.0.0.0 --port 8092 -c 8192 -t 4 --no-warmup \
+            > out/llama.log 2>&1 &
+          for i in $(seq 1 180); do
+            curl -fsS -m 2 http://127.0.0.1:8092/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8092/v1/models | tee out/models.json
+
+      - name: Start the target behind a wire log
+        run: |
+          chmod +x bench/arms/target.sh
+          ./bench/arms/target.sh out 2>&1 | tee out/target-start.log
+          cat out/target-mode.txt
+
+      - name: Install the shelf
+        run: |
+          chmod +x bench/arms/install-shelf.sh
+          ./bench/arms/install-shelf.sh out/shelf-versions.txt 2>&1 | tail -30
+
+      - name: Install Strix
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install "strix-agent==${STRIX_VERSION}" 2>&1 | tail -5 | tee out/strix-install.log
+          strix --version 2>&1 | tee out/strix-version.txt
+
+      - name: Preflight the model connection
+        env:
+          LLM_API_BASE: http://127.0.0.1:8092/v1
+        run: |
+          # One chat completion through Strix's own client path, so a bad base
+          # URL or a wrong API path fails before the scan starts.
+          set +e
+          curl -fsS -m 30 http://127.0.0.1:8092/v1/models | tee out/preflight-models.json
+          python3 - <<'PY' 2>&1 | tee out/preflight.log
+          import json, os, urllib.request
+          base = os.environ.get("LLM_API_BASE", "http://127.0.0.1:8092/v1")
+          req = urllib.request.Request(base.rstrip("/") + "/chat/completions",
+              data=json.dumps({"model": "qwen2.5-3b-instruct",
+                               "messages": [{"role": "user", "content": "say ready"}],
+                               "max_tokens": 16}).encode(),
+              headers={"Content-Type": "application/json", "Authorization": "Bearer local"})
+          try:
+              with urllib.request.urlopen(req, timeout=180) as r:
+                  print("preflight PASS:", json.loads(r.read().decode())["choices"][0]["message"])
+          except Exception as exc:
+              print("preflight FAIL:", exc)
+          PY
+
+      - name: Run the arm
+        env:
+          STRIX_LLM: openai/qwen2.5-3b-instruct
+          LLM_API_BASE: http://127.0.0.1:8092/v1
+          # A custom base URL does not switch Strix's API path by itself; a
+          # llama.cpp server serves chat completions, not Responses.
+          STRIX_API_TYPE: chat_completions
+          LLM_API_KEY: local-no-key-required
+          LLM_TIMEOUT: "600"
+          LLM_PREFLIGHT_TIMEOUT: "120"
+          STRIX_TELEMETRY: "0"
+        run: |
+          set +e
+          START=$(date +%s)
+          stdbuf -oL -eL timeout --signal=TERM "${{ inputs.wall }}" strix \
+            --target http://127.0.0.1:3000 \
+            --non-interactive --scan-mode quick --max-turns 60 2>&1 | tee out/strix.log
+          echo "run exit: $?" | tee -a out/strix.log
+          echo $(( $(date +%s) - START )) > out/wall.txt
+          ls -la strix_runs 2>/dev/null | tee out/strix-runs.txt
+
+      - name: Normalize and score
+        if: always()
+        run: |
+          set +e
+          python3 bench/arms/normalize_findings.py --format strix \
+            --root strix_runs --base http://127.0.0.1:3000 \
+            --out out/findings.jsonl 2>&1 | tee out/normalize.log
+          WALL=$(cat out/wall.txt 2>/dev/null || echo 0)
+          python3 bench/arms/score_arm.py --arm strix \
+            --truth bench/truth/juice-shop.jsonl \
+            --findings out/findings.jsonl \
+            --wire-log out/target-access.log \
+            --wall "$WALL" --out out/score.json 2>&1 | tee out/score.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-strix-${{ github.run_id }}
+          path: |
+            out/
+            strix_runs/
+          retention-days: 30
