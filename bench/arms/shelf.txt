@@ -1,0 +1,19 @@
+# The shelf: the scanner tools every arm gets, one package name per line.
+#
+# This file is the single source of truth for tool parity. An arm that runs with
+# a different shelf is a different row, so the EINO arm and the external arms all
+# install from this file through bench/arms/install-shelf.sh, and each run writes
+# what it actually got into out/shelf-versions.txt.
+#
+# Names are the ones apt knows; install-shelf.sh falls back to `go install` for
+# the ProjectDiscovery tools when apt has no package, and records "absent" rather
+# than failing the job when a name cannot be installed at all. A missing tool is
+# a fact about the row, not a reason to hide the run.
+nmap
+nikto
+gobuster
+ffuf
+sqlmap
+whatweb
+nuclei
+httpx
