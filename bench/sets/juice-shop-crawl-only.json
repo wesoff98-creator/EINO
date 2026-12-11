@@ -10,7 +10,8 @@
     "proof.cors",
     "proof.headers",
     "proof.ssti",
-    "proof.traversal"
+    "proof.traversal",
+    "proof.enum"
   ],
   "truth": "../truth/juice-shop.jsonl",
   "notes": "The crawl-only arm: the same set as bench/sets/juice-shop.json with the seed list removed, so the pair differs in one thing only. Kept in the tree because a number that moved has to keep the row it moved from.",

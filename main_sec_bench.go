@@ -439,12 +439,30 @@ func benchProve(ctx context.Context, eng *sec.Eng, class, rawURL, param, where s
 			payload = rawURL
 		}
 	}
+	// The value the row's own URL carries is the control for the classes that
+	// need one: the differential class uses it as its base, and the enumeration
+	// class uses it as the identity known to exist.
 	_, stored, perr := eng.RunProof(ctx, class, t, sec.ProofTarget{URL: rawURL, Param: param,
-		Payload: payload, Canary: set.TraversalCanary}, sec.OriginScripted, time.Duration(timeout)*time.Second)
+		Value: paramValue(rawURL, param), Payload: payload, Canary: set.TraversalCanary},
+		sec.OriginScripted, time.Duration(timeout)*time.Second)
 	if perr != nil {
 		return false, nil
 	}
 	return stored != nil, nil
+}
+
+// paramValue is the value a URL carries for one parameter, which is the row's
+// own baseline: the identity it says exists, or the value a comparison starts
+// from.
+func paramValue(rawURL, param string) string {
+	if param == "" {
+		return ""
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get(param)
 }
 
 func proofExit(outcome string) int {

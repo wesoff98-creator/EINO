@@ -80,3 +80,5 @@ number nobody can reproduce.
   scan -> services -> params -> proof -> report with no one at the keyboard.
 - **Green tree.** `go vet` clean and `go test ./...` passing as of the last run;
   re-run and rebuild the binary and tarball at the end, not the middle.
+
+| `proof.enum` | exercised | Juice Shop `/rest/user/security-question?email=`, finding `F-6aad51b2`, audit seq 136: 134 bytes for the address that exists, 2 bytes for the one that does not, page stable across the repeat. Refuses a parameter that is not an identity name (a search box is not enumeration) and refuses without a known identity. Four tests in `internal/sec/proof_test.go`. |

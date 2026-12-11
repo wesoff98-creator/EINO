@@ -14,7 +14,13 @@ const (
 	// Open classes change nothing on the target: they read what came back.
 	ProofEcho         = "proof.echo"
 	ProofDifferential = "proof.differential"
-	ProofTime         = "proof.time"
+	// ProofEnum compares one identity that is known to exist against a made-up
+	// one of the same shape. Enumeration is not an injection: no quote and no
+	// parenthesis breaks anything, and the differential class cannot see it.
+	// What it looks like is a page that answers a real account differently from
+	// a bogus one, and that is a fact about the response, not about a payload.
+	ProofEnum = "proof.enum"
+	ProofTime = "proof.time"
 	// ProofSSTI asks a template engine to do arithmetic. Open: the answer is a
 	// number in a response, and nothing on the target changes.
 	ProofSSTI = "proof.ssti"
@@ -84,7 +90,7 @@ const MaxDumpRows = 100
 
 // OpenProofClasses are granted when a scope is confirmed, because none of them
 // changes anything on the target.
-var OpenProofClasses = []string{ProofEcho, ProofDifferential, ProofTime, ProofSSTI, ProofRedirect, ProofCORS, ProofCMDI, ProofAuthz, ProofBOLA, ProofHeaders, ProofGraphQL, ProofUpload}
+var OpenProofClasses = []string{ProofEcho, ProofDifferential, ProofEnum, ProofTime, ProofSSTI, ProofRedirect, ProofCORS, ProofCMDI, ProofAuthz, ProofBOLA, ProofHeaders, ProofGraphQL, ProofUpload}
 
 // DefaultProofClasses is what a confirmed engagement grants unless the person
 // names a narrower set. Grants are decided once, when the engagement is

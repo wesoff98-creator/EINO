@@ -988,3 +988,86 @@ func TestBolaTreatsAServerErrorAsInconclusive(t *testing.T) {
 		t.Fatalf("the record does not say why the run cannot decide: %q", rec.Observed)
 	}
 }
+
+// A page that answers a real account differently from a made-up one, and a page
+// that answers everything the same. The first is user enumeration; the second is
+// the false positive.
+func enumServer(t *testing.T) (*httptest.Server, *countingGetter) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/forgot", func(w http.ResponseWriter, r *http.Request) {
+		email := r.URL.Query().Get("email")
+		if email == "admin@example.test" {
+			fmt.Fprint(w, `<html><body><form><input name="answer"><p>security question: your first pet</p></form></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><body>{} </body></html>`)
+	})
+	mux.HandleFunc("/same", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<html><body>one answer for every identity</body></html>")
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv, &countingGetter{inner: HTTPGet{}}
+}
+
+func TestProveEnumerationConfirmsARealAccountAgainstAMadeUpOne(t *testing.T) {
+	srv, g := enumServer(t)
+	p := &Prover{Get: g}
+	rec, err := p.Prove(context.Background(), ProofEnum, ProofTarget{URL: srv.URL + "/forgot", Param: "email",
+		Value: "admin@example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != OutcomeConfirmed {
+		t.Fatalf("want confirmed, got %s: %s", rec.Outcome, rec.Observed)
+	}
+	if rec.BudgetUsed > BudgetFor(ProofEnum) {
+		t.Fatalf("spent %d requests, budget is %d", rec.BudgetUsed, BudgetFor(ProofEnum))
+	}
+	if !rec.Reversible || rec.ReversibleWhy == "" {
+		t.Error("the record does not declare itself non-destructive")
+	}
+}
+
+func TestProveEnumerationRefusesWhenEveryIdentityIsAnsweredAlike(t *testing.T) {
+	srv, g := enumServer(t)
+	p := &Prover{Get: g}
+	rec, err := p.Prove(context.Background(), ProofEnum, ProofTarget{URL: srv.URL + "/same", Param: "email",
+		Value: "admin@example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != OutcomeNoEffect {
+		t.Fatalf("want no_effect, got %s: %s", rec.Outcome, rec.Observed)
+	}
+}
+
+func TestProveEnumerationRefusesASearchBox(t *testing.T) {
+	// A search box answers a real term and a made-up one differently because it
+	// is a search box. Calling that enumeration would make every content-bearing
+	// parameter a finding, so the class refuses a parameter that is not an
+	// identity by name.
+	srv, g := enumServer(t)
+	p := &Prover{Get: g}
+	rec, err := p.Prove(context.Background(), ProofEnum, ProofTarget{URL: srv.URL + "/forgot", Param: "q",
+		Value: "apple"})
+	if err == nil {
+		t.Fatal("a search parameter must be refused, not tested")
+	}
+	if rec.Outcome != OutcomeRefused {
+		t.Fatalf("want refused, got %s", rec.Outcome)
+	}
+	if !strings.Contains(rec.Observed, "names an identity") {
+		t.Fatalf("the refusal must say why: %s", rec.Observed)
+	}
+}
+
+func TestProveEnumerationRefusesWithoutAKnownIdentity(t *testing.T) {
+	srv, g := enumServer(t)
+	p := &Prover{Get: g}
+	rec, err := p.Prove(context.Background(), ProofEnum, ProofTarget{URL: srv.URL + "/forgot", Param: "email"})
+	if err == nil || rec.Outcome != OutcomeRefused {
+		t.Fatalf("without a known identity the class must refuse: outcome %s err %v", rec.Outcome, err)
+	}
+}

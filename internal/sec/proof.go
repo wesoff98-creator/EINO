@@ -70,6 +70,12 @@ func BudgetFor(class string) int {
 		// not repeated on both sides is a measurement of the network, not of the
 		// target.
 		return 6
+	case ProofEnum:
+		// The identity known to exist, two made-up identities of the same shape,
+		// and a repeat of the known one before any claim is made. The repeat is
+		// the difference between "this page tells accounts apart" and "this page
+		// mints a token per request".
+		return 4
 	case ProofCMDI, ProofStoredXSS, ProofMassAssign:
 		// A write needs a control read before it, the write itself, and two
 		// reads after it.
@@ -283,6 +289,8 @@ func (p *Prover) Prove(ctx context.Context, class string, t ProofTarget) (ProofR
 		out, perr = p.proveGraphQL(ctx, t, rec)
 	case ProofUpload:
 		out, perr = p.proveUpload(ctx, t, rec)
+	case ProofEnum:
+		out, perr = p.proveEnumeration(ctx, t, rec)
 	case ProofSSRF:
 		out, perr = p.proveSSRF(ctx, t, rec)
 	case ProofXXE:
@@ -2114,6 +2122,152 @@ func (p *Prover) proveDifferential(ctx context.Context, t ProofTarget, rec Proof
 	rec.Outcome = OutcomeNoEffect
 	rec.Observed = fmt.Sprintf("no context differentiated: tried %s (%d request(s)); one guess is not a test, so this is not a clean result",
 		strings.Join(tried, ", "), rec.BudgetUsed)
+	rec.Reversible, rec.ReversibleWhy = true, "only GET requests were sent; nothing was written and no state changed"
+	return rec, nil
+}
+
+// identityParam reports whether a parameter name is the kind that names an
+// account. It is a heuristic, and it is deliberately narrow: the cost of being
+// wrong here is a stream of false positives on every search box, and the cost of
+// being narrow is that a target with an unusual name for its login field is not
+// checked by this class.
+func identityParam(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	for _, want := range []string{"email", "mail", "user", "login", "account", "username"} {
+		if strings.Contains(n, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// answersAlike says two answers are the same once the value that was sent is
+// taken out of each. It is the comparison the enumeration class rests on: the
+// status has to match and the bodies have to be within a quarter and forty
+// bytes of each other.
+func answersAlike(a, b HTTPResult, valA, valB string) bool {
+	if a.Status != b.Status {
+		return false
+	}
+	ab := strings.ReplaceAll(a.Body, valA, "")
+	bb := strings.ReplaceAll(b.Body, valB, "")
+	delta := len(ab) - len(bb)
+	if delta < 0 {
+		delta = -delta
+	}
+	longer := len(ab)
+	if len(bb) > longer {
+		longer = len(bb)
+	}
+	return delta <= 40 || delta*4 <= longer
+}
+
+// proveEnumeration asks whether the page tells a real account from a made-up
+// one. The known identity is the parameter's own value, which the operator or
+// the row supplies: guessing which address exists would be guessing the answer.
+//
+// The comparison is deliberately conservative. A difference counts when the
+// status differs, or when the body differs by more than a quarter and more than
+// forty bytes after both answers are stripped of the value that was sent, and
+// the known answer is repeated once to show the page is stable: a page that
+// mints a token per request answers differently every time, and that is noise,
+// not enumeration.
+func (p *Prover) proveEnumeration(ctx context.Context, t ProofTarget, rec ProofRecord) (ProofRecord, error) {
+	known := strings.TrimSpace(t.Value)
+	if known == "" {
+		rec.Outcome = OutcomeRefused
+		rec.Observed = "proof.enum needs an identity known to exist, so pass the parameter's own value (for example --value admin@example.com): guessing which address exists would be guessing the answer"
+		return rec, fmt.Errorf("%s", rec.Observed)
+	}
+	// An identity parameter, or nothing. A search box answers a real term and a
+	// made-up one differently because it is a search box, and calling that
+	// enumeration would turn every content-bearing parameter into a finding. The
+	// claim is narrower than that: this parameter names an account, and the page
+	// tells a real account from a made-up one.
+	if !identityParam(t.Param) {
+		rec.Outcome = OutcomeRefused
+		rec.Observed = fmt.Sprintf("proof.enum is for a parameter that names an identity, and %q is not one of them: a search box answering a real term and a made-up one differently is not enumeration", t.Param)
+		return rec, fmt.Errorf("%s", rec.Observed)
+	}
+	// Two made-up identities, not one. A page that answers both of them
+	// identically and answers the real one differently is telling accounts
+	// apart. A page where the two made-up answers differ too is reflecting
+	// whatever it was given, and that is not a finding.
+	bogus := "eino" + p.marker()
+	bogus2 := "eino" + p.marker()
+	if at := strings.LastIndex(known, "@"); at >= 0 {
+		bogus += known[at:]
+		bogus2 += known[at:]
+	}
+	knownURL := withParam(t.URL, t.Param, known)
+	bogusURL := withParam(t.URL, t.Param, bogus)
+
+	real1, err := p.get(ctx, knownURL)
+	if err != nil {
+		rec.Outcome = OutcomeInconclusive
+		rec.Observed = "the known identity request failed: " + err.Error()
+		return rec, nil
+	}
+	rec.BudgetUsed++
+	rec.Request = ProofRequest{Method: "GET", URL: knownURL, Note: "an identity known to exist"}
+	rec.Response = proofResponse(real1)
+	rec.Replay = "curl -sS " + shQuote(knownURL)
+
+	fake, err := p.get(ctx, bogusURL)
+	if err != nil {
+		rec.Outcome = OutcomeInconclusive
+		rec.Observed = "the made-up identity request failed: " + err.Error()
+		return rec, nil
+	}
+	rec.BudgetUsed++
+	rec.Control = ProofRequest{Method: "GET", URL: bogusURL, Note: "a made-up identity of the same shape"}
+	rec.ControlRes = proofResponse(fake)
+
+	// The second made-up identity, so the two can be compared with each other.
+	fake2, err := p.get(ctx, withParam(t.URL, t.Param, bogus2))
+	if err != nil {
+		rec.Outcome = OutcomeInconclusive
+		rec.Observed = "the second made-up identity request failed: " + err.Error()
+		return rec, nil
+	}
+	rec.BudgetUsed++
+	rec.Samples = append(rec.Samples, ProofSample{Kind: "second-made-up", URL: withParam(t.URL, t.Param, bogus2), Status: fake2.Status, Millis: fake2.Millis})
+	if answersAlike(fake, fake2, bogus, bogus2) == false {
+		rec.Outcome = OutcomeNoEffect
+		rec.Observed = fmt.Sprintf("two made-up identities are answered differently from each other (status %d with %d bytes and status %d with %d bytes), so the page reflects whatever it is given and nothing here tells a real account from a made-up one",
+			fake.Status, fake.Length, fake2.Status, fake2.Length)
+		rec.Reversible, rec.ReversibleWhy = true, "only GET requests were sent; nothing was written and no state changed"
+		return rec, nil
+	}
+	differs := !answersAlike(real1, fake, known, bogus)
+	if !differs {
+		rec.Outcome = OutcomeNoEffect
+		rec.Observed = fmt.Sprintf("the page answers a known identity and a made-up one alike: status %d against %d, %d bytes against %d bytes, so nothing here tells an account that exists from one that does not",
+			real1.Status, fake.Status, real1.Length, fake.Length)
+		rec.Reversible, rec.ReversibleWhy = true, "only GET requests were sent; nothing was written and no state changed"
+		return rec, nil
+	}
+
+	// Before claiming, the known answer is asked for a second time: a page that
+	// answers differently to the same request cannot support a claim about two
+	// different requests.
+	real2, err := p.get(ctx, knownURL)
+	if err != nil {
+		rec.Outcome = OutcomeRanOut
+		rec.Observed = "the repeat of the known identity failed: " + err.Error()
+		return rec, nil
+	}
+	rec.BudgetUsed++
+	rec.Samples = append(rec.Samples, ProofSample{Kind: "repeat-known", URL: knownURL, Status: real2.Status, Millis: real2.Millis})
+	if real2.Body != real1.Body {
+		rec.Outcome = OutcomeInconclusive
+		rec.Observed = fmt.Sprintf("the page changes between two identical requests: %d bytes with hash %s and then %d bytes with hash %s, so a difference between a real and a made-up identity cannot be told apart from the page's own noise",
+			real1.Length, shortHash(real1.Hash), real2.Length, shortHash(real2.Hash))
+		return rec, nil
+	}
+	rec.Outcome = OutcomeConfirmed
+	rec.Observed = fmt.Sprintf("a known identity and a made-up one are answered differently and the page is stable: status %d with %d bytes for the identity that exists, status %d with %d bytes for the one that does not, and the same request twice gave identical bytes",
+		real1.Status, real1.Length, fake.Status, fake.Length)
 	rec.Reversible, rec.ReversibleWhy = true, "only GET requests were sent; nothing was written and no state changed"
 	return rec, nil
 }

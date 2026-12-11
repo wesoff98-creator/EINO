@@ -1584,3 +1584,42 @@ stayed clean.
 
 Two tests cover the new shape: the write-class table (`WritesBody`) and the POST endpoint
 carrying its body fields through the parser.
+
+## proof.enum: an identity that exists, answered differently from one that does not
+
+The differential prover compares payload pairs, so it structurally cannot see user enumeration:
+nothing is broken by a quote or a parenthesis, and the page answers both halves of the pair the
+same way. What enumeration looks like is a page that answers a real account differently from a
+made-up one. That is a new prover shape, and it is a narrow claim:
+
+- the known identity is the parameter's own value, supplied by the row or the operator. The
+  class refuses to guess which address exists;
+- the parameter name has to be an identity name (`email`, `mail`, `user`, `login`, `account`,
+  `username`). Without that guard the class confirmed a *search box*: `/rest/products/search?q=apple`
+  answers a real term with results and a made-up term with none, and the first version of this
+  prover called that enumeration. That was a false-positive generator, it was caught in the same
+  run that produced it, and the guard is the fix;
+- two made-up identities are compared with each other. A page where the two made-up answers
+  differ is reflecting whatever it was given, not telling accounts apart;
+- the known answer is asked for twice before any claim. A page that mints a token per request
+  answers differently every time, and that is noise;
+- the budget is four requests: known, made-up, second made-up, repeat.
+
+Measured on Juice Shop, 2026-12-11: `proof.enum` on `/rest/user/security-question?email=` recorded
+`confirmed` at audit seq 136 — status 200 with 134 bytes for the address that exists and 200 with
+2 bytes for the one that does not, page stable across the repeat. On the same run it refused
+`q`, `to`, `current`, `new`, `repeat`, `challenge` and `callback` by name, and raised nothing.
+
+### The pair, after the enumeration prover
+
+| arm | detected | missed | never tested | seeded rows | precision | recall | recall* | FPR | requests | wall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crawl only | 0 | 0 | 5 | 0 | n/a | n/a | 0.000 | 0.000 (0 of 2) | 18 | 0.30 s |
+| crawl + 6 seeds | 2 | 1 | 2 | 5 | 1.000 (2/2) | 0.667 (2/3) | 0.400 (2/5) | 0.000 (0 of 2) | 173 | 2.60 s |
+
+The crawl-only arm's request count went from 5 to 18 because the spec probe runs there too: it
+spends thirteen requests finding out that this target publishes no document. That is the honest
+cost of asking, and it is counted rather than hidden.
+
+Four tests cover the prover: a real account confirmed against a made-up one, a page that answers
+every identity alike, a search parameter refused by name, and no known identity refused.
