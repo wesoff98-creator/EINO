@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/ghost0/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/gateway"
 )
 
 // Diagnose turns whatever the provider threw at us into one line a person can

@@ -14,9 +14,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ghost0/eino/internal/agent"
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/agent"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/gateway"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 
 	tea "github.com/charmbracelet/bubbletea"
 )

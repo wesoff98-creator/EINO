@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/gateway"
 )
 
 type connectModel struct {

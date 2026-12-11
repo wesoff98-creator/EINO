@@ -7,7 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 // TestDumpFrames writes the frames the model actually renders, so a person can

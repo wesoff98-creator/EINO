@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // sec_proof is the offensive step: it sends a payload at one parameter of one

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // The bench is how "stronger than X" becomes a number instead of a claim. It

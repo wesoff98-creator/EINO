@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // These tests run the real binary, because the bug they pin was in what the

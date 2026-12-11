@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // Engagement is one row of the list an operator starts from: what it is, what

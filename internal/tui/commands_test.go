@@ -5,8 +5,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ghost0/eino/internal/agent"
-	"github.com/ghost0/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/agent"
+	"github.com/wesoff98-creator/eino/internal/config"
 
 	"github.com/charmbracelet/x/ansi"
 	"testing"

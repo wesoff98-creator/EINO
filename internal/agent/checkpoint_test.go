@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ghost0/eino/internal/checkpoint"
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/checkpoint"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 // A bad edit has to be reversible with one command. The agent captures every

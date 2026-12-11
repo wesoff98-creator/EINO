@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 // explorerSteps is the budget a helper gets. Small on purpose: the point is to

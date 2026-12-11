@@ -12,9 +12,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/diff"
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/diff"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // Command is one entry in the palette. The interface never switches on a string

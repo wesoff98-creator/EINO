@@ -1,4 +1,4 @@
-module github.com/ghost0/eino
+module github.com/wesoff98-creator/eino
 
 go 1.26.6
 

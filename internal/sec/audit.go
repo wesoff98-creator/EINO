@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/ghost0/eino/internal/redact"
+	"github.com/wesoff98-creator/eino/internal/redact"
 	"os"
 	"path/filepath"
 	"strings"

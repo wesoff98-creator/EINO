@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/ghost0/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/config"
 )
 
 // A provider saved with model "auto" used to send the literal word "auto" as

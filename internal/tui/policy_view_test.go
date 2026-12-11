@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ghost0/eino/internal/agent"
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/agent"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")

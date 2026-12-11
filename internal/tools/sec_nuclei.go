@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // nucleiScanTool runs nuclei's templates against one in-scope URL. A template

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // Approval kinds the security profile uses. A plan, a single step and a

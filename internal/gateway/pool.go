@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ghost0/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/config"
 )
 
 // Probe is the live state of one provider, as shown on the connect screen.

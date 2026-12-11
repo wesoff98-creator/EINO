@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ghost0/eino/internal/sec"
-	"github.com/ghost0/eino/internal/tui"
+	"github.com/wesoff98-creator/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
 // Console is everything the screens read. It is loaded once from the

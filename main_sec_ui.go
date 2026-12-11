@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/secui"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/secui"
 	"github.com/muesli/termenv"
 )
 

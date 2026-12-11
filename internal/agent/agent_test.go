@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 type fakeGateway struct {

@@ -15,14 +15,14 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ghost0/eino/internal/agent"
-	"github.com/ghost0/eino/internal/checkpoint"
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/mockgw"
-	"github.com/ghost0/eino/internal/sec"
-	"github.com/ghost0/eino/internal/tools"
-	"github.com/ghost0/eino/internal/tui"
+	"github.com/wesoff98-creator/eino/internal/agent"
+	"github.com/wesoff98-creator/eino/internal/checkpoint"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/mockgw"
+	"github.com/wesoff98-creator/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
 const version = "0.1.0"

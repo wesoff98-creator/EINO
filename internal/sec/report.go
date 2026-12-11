@@ -3,7 +3,7 @@ package sec
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/ghost0/eino/internal/redact"
+	"github.com/wesoff98-creator/eino/internal/redact"
 	"net/url"
 	"os"
 	"path/filepath"

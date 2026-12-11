@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // ffufFuzzTool is the directory brute: one base URL with FUZZ in it, one

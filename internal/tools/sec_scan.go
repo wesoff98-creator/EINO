@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // The phase 2 wrappers: nmap and httpx. They are plan steps, so they run only

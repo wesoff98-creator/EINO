@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 // The sequence that broke a real run: the model emits a tool call and its stream

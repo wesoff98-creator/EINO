@@ -4,7 +4,7 @@ package router
 import (
 	"strings"
 
-	"github.com/ghost0/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/config"
 )
 
 // Decision is a classification plus the reason shown in the UI.

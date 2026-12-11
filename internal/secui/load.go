@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // Load reads the engagement the screens display. Every value comes from the

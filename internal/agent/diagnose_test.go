@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 func TestDiagnoseNamesTheClassProviderAndFix(t *testing.T) {

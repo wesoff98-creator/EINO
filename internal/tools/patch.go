@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ghost0/eino/internal/diff"
+	"github.com/wesoff98-creator/eino/internal/diff"
 )
 
 // patchEdit is one exact replacement inside one file.

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/redact"
-	"github.com/ghost0/eino/internal/sec"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/redact"
+	"github.com/wesoff98-creator/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 // A target that plants a cookie header, a bearer token, an api key in a query

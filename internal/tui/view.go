@@ -7,9 +7,9 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/diff"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/diff"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 type blockKind int

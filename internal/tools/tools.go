@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ghost0/eino/internal/diff"
-	"github.com/ghost0/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/diff"
+	"github.com/wesoff98-creator/eino/internal/gateway"
 )
 
 // Approval describes a change or command the user has to see before it runs.

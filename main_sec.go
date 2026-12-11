@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/sec"
 )
 
 // secCmd is the `eino sec` family. Every subcommand works on one engagement

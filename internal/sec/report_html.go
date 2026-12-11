@@ -2,7 +2,7 @@ package sec
 
 import (
 	"fmt"
-	"github.com/ghost0/eino/internal/redact"
+	"github.com/wesoff98-creator/eino/internal/redact"
 	"html"
 	"os"
 	"path/filepath"

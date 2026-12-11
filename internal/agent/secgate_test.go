@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ghost0/eino/internal/config"
-	"github.com/ghost0/eino/internal/gateway"
-	"github.com/ghost0/eino/internal/sec"
-	"github.com/ghost0/eino/internal/tools"
+	"github.com/wesoff98-creator/eino/internal/config"
+	"github.com/wesoff98-creator/eino/internal/gateway"
+	"github.com/wesoff98-creator/eino/internal/sec"
+	"github.com/wesoff98-creator/eino/internal/tools"
 )
 
 // writeSecScope lays down a confirmed, authorized engagement for a test.
