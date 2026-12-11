@@ -1623,3 +1623,22 @@ cost of asking, and it is counted rather than hidden.
 
 Four tests cover the prover: a real account confirmed against a made-up one, a page that answers
 every identity alike, a search parameter refused by name, and no known identity refused.
+
+### The same pair on a GitHub runner, with the shelf installed
+
+Run 48880226793, head 363dfa0, 4 CPU / 15,700 MB / Go 1.26.11, Juice Shop v20.5.0 in Docker,
+the shelf installed by `bench/arms/install-shelf.sh` (all eight tools: nmap, nikto, gobuster,
+ffuf, sqlmap, whatweb from apt; nuclei and httpx by go install). The two score.json files are in
+the run's artifact as `run/score.json` and `run-crawl-only/score.json`.
+
+| arm | detected | missed | never tested | seeded rows | spec rows | precision | recall | recall* | FPR | requests | wall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crawl only | 0 | 0 | 5 | 0 | 0 | n/a | 0.000 | 0.000 | 0.000 (0 of 2) | 18 | 0.159 s |
+| crawl + 6 seeds | 2 | 1 | 2 | 5 | 0 | 1.000 (2/2) | 0.667 (2/3) | 0.400 (2/5) | 0.000 (0 of 2) | 173 | 1.784 s |
+
+Every score column matches the local pair on the same build, which is what a harness has to do
+before its numbers can be quoted. The wall clock does not: the runner does the seeded arm in
+1.78 s where this box takes 2.60 s, so a wall column always carries the machine it was measured
+on. `spec_rows` is zero on both arms because this target publishes no document; the spec probe
+still spent its thirteen requests in the crawl-only arm, which is why that arm's request count
+is 18 rather than 5.
