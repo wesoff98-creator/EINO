@@ -73,7 +73,7 @@ jobs:
             curl -fsS -m 2 http://127.0.0.1:8092/health && break
             sleep 1
           done
-          curl -fsS http://127.0.0.1:8092/v1/models | tee out/models.json
+          curl -fsS http://127.0.0.1:8092/v1/models | tee out/llama-models.json
 
       - name: Start the target behind a wire log
         run: |
@@ -85,6 +85,16 @@ jobs:
         run: |
           chmod +x bench/arms/install-shelf.sh
           ./bench/arms/install-shelf.sh out/shelf-versions.txt 2>&1 | tail -30
+
+      - name: Prove a container can reach the target
+        run: |
+          # Strix runs its tools in a sandbox container and rewrites a localhost
+          # target to host.docker.internal itself, so this is the address that
+          # matters. Printed into the artifact rather than assumed.
+          set +e
+          docker run --rm --add-host host.docker.internal:host-gateway curlimages/curl:latest \
+            -sS -m 20 -o /dev/null -w 'target_http=%{http_code}\n' \
+            http://host.docker.internal:3000/ 2>&1 | tee out/probe.txt
 
       - name: Install Strix
         run: |
@@ -135,6 +145,17 @@ jobs:
           echo "run exit: $?" | tee -a out/strix.log
           echo $(( $(date +%s) - START )) > out/wall.txt
           ls -la strix_runs 2>/dev/null | tee out/strix-runs.txt
+
+      - name: Collect the arm's own logs
+        if: always()
+        run: |
+          set +e
+          docker ps -a > out/docker-ps.txt 2>&1
+          for c in $(docker ps -aq --filter name=strix); do
+            echo "=== container $c ==="
+            docker logs --tail 300 "$c" 2>&1
+          done | tee out/strix-container.log
+          find strix_runs -maxdepth 3 -type f 2>/dev/null | head -40 | tee out/strix-run-files.txt
 
       - name: Normalize and score
         if: always()
