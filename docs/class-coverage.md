@@ -13,30 +13,40 @@ answered; the "test" column is what the suite covers.
 
 | class | real-target run | suite | next step |
 |---|---|---|---|
-| proof.echo | yes, webgoat-lite `wg-xss-reflected`, portal `pt-xss-ref` | yes | none |
-| proof.differential | yes, webgoat-lite `wg-sqli-login`, portal rows | yes | none |
-| proof.time | **yes, tonight**: atlas `/timing`, payload `1'||sleep(2)||'`, medians 1000ms against 0ms over three samples each, `F-0978b271` (high, confirmed), audit seq 56-61, 6 of 6 requests. Written tonight: three samples a side, a floor of 300ms or three times the control spread, and no claim inside it | yes (`TestProveTimeConfirmsADelay`, `TestProveTimeDoesNotClaimAFlatPage`) | none |
-| proof.ssti | yes, webgoat-lite `wg-ssti` | yes | none |
-| proof.redirect | yes, webgoat-lite `wg-open-redirect` (confirmed) | yes | none |
-| proof.cors | yes, webgoat-lite `wg-cors` | no unit test | add a unit test, keep the run |
-| proof.cmdi | yes, webgoat-lite `wg-cmdi` (3B portal run) | no unit test | add a unit test, keep the run |
-| proof.authz | **yes, tonight**: Juice Shop `/rest/basket/7`, session 6 read session 7 basket, `F-fbcbc184`, high, confirmed | yes | none |
-| proof.bola | **yes, tonight**: Juice Shop `/rest/basket/1`, `F-972c20e9`, high, confirmed | yes | none |
-| proof.headers | **yes, tonight**: Juice Shop `/`, measured X-Content-Type-Options, Referrer-Policy, Permissions-Policy; stored nothing, because a measurement is not a finding | no | add a unit test |
-| proof.traversal | **yes, tonight**: webgoat-lite, canary planted and read, `F-f7c9997a`, confirmed | yes | none |
-| proof.ssrf | **yes, tonight**: atlas `/fetch?url=`, `F-a80b1a23` (high, likely), audit seq 2-3 | no | add a unit test; `likely` becomes `confirmed` on a same-bytes repeat |
-| proof.xxe | **yes, tonight**: atlas `POST /xml`, read `/tmp/atlas-secret.txt` through an external entity, `F-47973766` (high, confirmed), audit seq 31-33 | no | add a unit test |
-| proof.storedxss | **yes, tonight**: atlas `POST /comments` then `GET /comments`, `F-08f0208e` (high, confirmed), audit seq 50-53. Juice Shop remains a target gap (captcha-gated) and that is not the class fault | yes | add a unit test |
-| proof.massassign | **yes, tonight**: atlas `POST /profile` with a role field then `GET /me`, `F-f6b84228` (high, confirmed), audit seq 44-47 | no | add a unit test |
-| proof.oob | **yes, tonight**: atlas `/fetch`, our own listener on an ephemeral port received the token in the path, `F-92c8049e` (high, confirmed), audit seq 64, 1 request. Written tonight: the class opens the listener, hands the target a callback, and confirms only on the token | yes (`TestProveOOBConfirmsTheCallback`, `TestProveOOBSaysNoEffectWhenNothingCallsBack`) | none |
-| proof.graphql | **yes, tonight**: atlas `/gql?query=`, introspection answered with `__schema`, `F-cb72d420` (high, confirmed), audit seq 10-12 | no | add a unit test |
-| proof.upload | **yes, tonight**: atlas `POST /upload`, file stored and served back, `F-bc64cc39` (high, confirmed), audit seq 37-39. The class gained `FileExt` (txt by default; pdf sends a real pdf header) because Juice Shop sniffs bytes and drops anything else | no | add a unit test for `FileExt` |
-| proof.shell | refused in code (needs a shell) | yes | stays refused; the row is the refusal |
-| proof.persistence | refused in code | no | stays refused |
-| proof.credential | refused in code | no | stays refused |
-| proof.dump | refused in code | no | stays refused |
-| proof.dos | refused in code, no grant opens it | yes | stays refused, per the standing rule |
-| proof.destroy | refused in code, no grant opens it | yes | stays refused, per the standing rule |
+| proof.echo | yes, webgoat-lite `wg-xss-reflected`, portal `pt-xss-ref` | yes (10 test files reference the class) | none |
+| proof.differential | yes, webgoat-lite `wg-sqli-login`, portal rows | yes (4 test files reference the class) | none |
+| proof.time | **yes, tonight**: atlas `/timing`, payload `1'||sleep(2)||'`, medians 1000ms against 0ms over three samples each, `F-0978b271` (high, confirmed), audit seq 56-61, 6 of 6 requests. Written tonight: three samples a side, a floor of 300ms or three times the control spread, and no claim inside it | yes (1 test files reference the class) | none |
+| proof.ssti | yes, webgoat-lite `wg-ssti` | yes (4 test files reference the class) | none |
+| proof.redirect | yes, webgoat-lite `wg-open-redirect` (confirmed) | yes (5 test files reference the class) | none |
+| proof.cors | yes, webgoat-lite `wg-cors` | yes (2 test files reference the class) | add a unit test, keep the run |
+| proof.cmdi | yes, webgoat-lite `wg-cmdi` (3B portal run) | yes (2 test files reference the class) | add a unit test, keep the run |
+| proof.authz | **yes, tonight**: Juice Shop `/rest/basket/7`, session 6 read session 7 basket, `F-fbcbc184`, high, confirmed | yes (3 test files reference the class) | none |
+| proof.bola | **yes, tonight**: Juice Shop `/rest/basket/1`, `F-972c20e9`, high, confirmed | yes (2 test files reference the class) | none |
+| proof.headers | **yes, tonight**: Juice Shop `/`, measured X-Content-Type-Options, Referrer-Policy, Permissions-Policy; stored nothing, because a measurement is not a finding | yes (1 test files reference the class) | add a unit test |
+| proof.traversal | **yes, tonight**: webgoat-lite, canary planted and read, `F-f7c9997a`, confirmed | yes (5 test files reference the class) | none |
+| proof.ssrf | **yes, tonight**: atlas `/fetch?url=`, `F-a80b1a23` (high, likely), audit seq 2-3 | yes (2 test files reference the class) | add a unit test; `likely` becomes `confirmed` on a same-bytes repeat |
+| proof.xxe | **yes, tonight**: atlas `POST /xml`, read `/tmp/atlas-secret.txt` through an external entity, `F-47973766` (high, confirmed), audit seq 31-33 | yes (1 test files reference the class) | add a unit test |
+| proof.storedxss | **yes, tonight**: atlas `POST /comments` then `GET /comments`, `F-08f0208e` (high, confirmed), audit seq 50-53. Juice Shop remains a target gap (captcha-gated) and that is not the class fault | yes (3 test files reference the class) | add a unit test |
+| proof.massassign | **yes, tonight**: atlas `POST /profile` with a role field then `GET /me`, `F-f6b84228` (high, confirmed), audit seq 44-47 | yes (1 test files reference the class) | add a unit test |
+| proof.oob | **yes, tonight**: atlas `/fetch`, our own listener on an ephemeral port received the token in the path, `F-92c8049e` (high, confirmed), audit seq 64, 1 request. Written tonight: the class opens the listener, hands the target a callback, and confirms only on the token | yes (1 test files reference the class) | none |
+| proof.graphql | **yes, tonight**: atlas `/gql?query=`, introspection answered with `__schema`, `F-cb72d420` (high, confirmed), audit seq 10-12 | yes (1 test files reference the class) | add a unit test |
+| proof.upload | **yes, tonight**: atlas `POST /upload`, file stored and served back, `F-bc64cc39` (high, confirmed), audit seq 37-39. The class gained `FileExt` (txt by default; pdf sends a real pdf header) because Juice Shop sniffs bytes and drops anything else | yes (1 test files reference the class) | add a unit test for `FileExt` |
+| proof.shell | refused in code (needs a shell) | yes (3 test files reference the class) | stays refused; the row is the refusal |
+| proof.persistence | refused in code | **no test** | stays refused |
+| proof.credential | refused in code | **no test** | stays refused |
+| proof.dump | refused in code | yes (1 test files reference the class) | stays refused |
+| proof.dos | refused in code, no grant opens it | **no test** | stays refused, per the standing rule |
+| proof.destroy | refused in code, no grant opens it | yes (2 test files reference the class) | stays refused, per the standing rule |
+
+## A correction to this table's own method
+
+The "suite" column was first filled by grepping test files for the class *string*
+(`proof.cors`) instead of the Go constant (`ProofCORS`), which made nine classes
+look untested when they are not: cors, cmdi, headers, ssrf, xxe, storedxss,
+massassign, graphql and upload all have tests, and always did. The column is now
+filled from the constant, which is the thing the code actually uses. The mistake
+is recorded rather than silently fixed: the same slip is how a measurement gets a
+number nobody can reproduce.
 
 ## What has to happen before this table can be called finished
 
