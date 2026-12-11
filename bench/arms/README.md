@@ -62,6 +62,13 @@ reached that URL with that parameter. That is a weaker claim, it can only make a
 external arm look better on recall, and every external score.json carries
 `tried_from: "wire"`.
 
+An arm does not see the target at the address the truth file uses: Shannon
+scans from inside its container and sees `host.docker.internal:3000`. The
+normalizer rewrites a finding's host to the canonical target host and keeps the
+path and query, which is what identifies a row, and it prints every rewrite so
+none of them is silent. Without it a correct finding would score as unknown
+because the two processes call the same page by different addresses.
+
 Class inference is in `normalize_findings.py`: each arm's own words are mapped
 onto EINO's class names by a table in that file. An arm finding that matches no
 rule keeps an empty class, which can still answer a planted row (rows match on

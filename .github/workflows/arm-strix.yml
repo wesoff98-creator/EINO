@@ -142,7 +142,7 @@ jobs:
           set +e
           python3 bench/arms/normalize_findings.py --format strix \
             --root strix_runs --base http://127.0.0.1:3000 \
-            --out out/findings.jsonl 2>&1 | tee out/normalize.log
+            --rewrite-host --out out/findings.jsonl 2>&1 | tee out/normalize.log
           WALL=$(cat out/wall.txt 2>/dev/null || echo 0)
           python3 bench/arms/score_arm.py --arm strix \
             --truth bench/truth/juice-shop.jsonl \

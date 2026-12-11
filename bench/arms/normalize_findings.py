@@ -214,11 +214,40 @@ def read_strix(root: str, base: str) -> list[dict]:
     return out
 
 
+def rewrite_hosts(findings: list[dict], base: str) -> int:
+    """Point every finding at the canonical target host, keeping path and query.
+
+    An arm does not see the target at the address the truth file uses. Shannon
+    runs its scan in a container and sees host.docker.internal:3000; a tool may
+    record the runner's own address. The page is the same page, so the host is
+    rewritten and the match stays on path and query, which is what identifies a
+    row. Every rewrite is printed, because a silent one would be a way to make a
+    finding look like it landed on a row it never touched.
+    """
+    want = urlsplit(base if "://" in base else "http://" + base)
+    want_host = want.netloc
+    changed = 0
+    for f in findings:
+        raw = f.get("url") or ""
+        if "://" not in raw:
+            continue
+        parts = urlsplit(raw)
+        if parts.netloc == want_host:
+            continue
+        f["url"] = f"{want.scheme}://{want_host}{parts.path or '/'}" + (f"?{parts.query}" if parts.query else "")
+        f["host_rewritten_from"] = parts.netloc
+        changed += 1
+        print(f"  host rewrite: {parts.netloc}{parts.path} -> {f['url']}")
+    return changed
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--format", required=True, choices=("shannon", "strix"))
     p.add_argument("--root", required=True, help="the arm's own output directory")
     p.add_argument("--base", default="http://127.0.0.1:3000", help="base URL for relative endpoints")
+    p.add_argument("--rewrite-host", action="store_true",
+                   help="rewrite every finding's host to the base host, keeping path and query")
     p.add_argument("--out", required=True)
     args = p.parse_args(argv)
 
@@ -226,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"no output directory at {args.root}")
 
     findings = read_shannon(args.root, args.base) if args.format == "shannon" else read_strix(args.root, args.base)
+    if args.rewrite_host:
+        n = rewrite_hosts(findings, args.base)
+        print(f"{args.format}: {n} finding(s) rewritten to the target host {args.base}")
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         for f in findings:
