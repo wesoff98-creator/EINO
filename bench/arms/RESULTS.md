@@ -11,8 +11,8 @@ Commit the arms were built from: `0790a9c` (main, 2026-12-11).
 | arm | detected | missed | never tested | FP rows | precision | recall | recall* | FPR | requests | wall | runner min | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | EINO (pinned `eino-arm.yml`) | 2 | 1 | 2 | 0 | 1.000 | 0.667 | 0.400 | 0.000 | 173 | 1.78s | — | official runner row, run 48880226793, head 363dfa0 |
-| Shannon | — | — | — | — | — | — | — | — | — | — | 75-95 est. | built, not yet run |
-| Strix | — | — | — | — | — | — | — | — | — | — | 50-70 est. | built, not yet run |
+| Shannon | 0.000 | n/a | 0.000 | 0.000 | 4, none of them scan traffic | 905s | 5 of 5 | **could not run on the same model**: pre-recon output validation failed 3x (run 48888023758) |
+| Strix | no number | | | | | | | | | | 50-70 est. | harness fault before Strix started (run 48889050484), fixed, needs a rerun |
 | PentestGPT | no number | | | | | | | | | | ~7 | **cannot run on our model** (below) |
 | HexStrike | — | — | — | — | — | — | — | — | — | — | 40-55 est. | built, not yet run |
 
@@ -38,6 +38,39 @@ ceiling is 3 of 5 and EINO finds 2 of those 3.
 The local run reported at 23:17 (precision 0.500, FPR 0.500, 156 requests) is
 superseded by this one and should not be quoted: it came before the control-row
 scoring fix and before spec discovery, body parameters and proof.enum landed.
+
+## Shannon: could not run on the same model
+
+This is the arm's result and it is not a retry waiting to happen. With the wiring
+proven (model reached, target reached, preflight passed, 55 model responses served
+in the last run), Shannon's own pipeline rejected the model's work: the pre-recon
+agent failed output validation three times, about 368ms per attempt, and the scan
+ended in `OutputValidationError`, "A scan step returned an unusable result". No
+request from the scan reached the target: the wire log holds four requests, all
+`GET /` and `HEAD /`, which are two of this harness's probes and two of Shannon's
+own reachability checks.
+
+The row therefore reads 0 detected, 5 never tested, and **the label is "could not
+run on the same model", not "found nothing"**. That distinction is the whole point
+of the column: a 0 from a scan that ran and found nothing is a measurement, and a
+0 from a pipeline that refused the model's output is not. `docs/head-to-head-plan.md`
+pre-registered exactly this case.
+
+What was added to the arm to get even that far is listed in the disclosures table
+below: the white-box source clone, the host's docker0 address for both the model
+and the target, a 32,768-token window, and concurrency 2. None of it touches
+Shannon's own code, and none of it changed the outcome: the model answered and
+Shannon would not accept the answer.
+
+## Strix: a harness fault, no row, no blame
+
+Strix's first run never started Strix. It died 78 seconds in, at the step that
+starts the target, with `./bench/arms/target.sh: line 92: out/target-access.log:
+Permission denied`: nginx creates the access log as root and the script then tried
+to truncate it as the runner. One line, fixed in `target.sh` (the log is created by
+the runner before nginx starts and truncated with `sudo` afterwards). It is not
+evidence about Strix in either direction, so it gets no row and no number, and it
+gets one rerun.
 
 ## PentestGPT: the row with no number
 
@@ -94,6 +127,7 @@ record because the row depends on what was changed to make it run.
 | 48883388875 | same failure, worker log now collected | `runPreflightValidation` failed 3x with "provider rejected the model request", 33s per attempt, still no request at the server: a name that never arrives is a name that did not resolve |
 | 48884822291 | preflight passed the model, failed the target | model reached at the host's docker0 address (first real requests in llama.cpp's log); the kept worker's `extra_hosts` holds only the runner's hostname, so `host.docker.internal` is not in its hosts file at all |
 | 48887228428 | scan started, pre-recon failed | llama.cpp answered 22 slot events, then a 400: "request (17663 tokens) exceeds the available context size (8192 tokens)" |
+| 48888023758 | scan ran 14m59s, pre-recon failed 3x, `OutputValidationError` | llama.cpp answered 55 slot events, so the model answered every call; the harness rejected what it produced: "Agent pre-recon failed output validation", about 368ms per attempt |
 
 What that means for the row, and is disclosed with it: Shannon's worker cannot use
 a hostname on a GitHub runner, so both the model and the target are given as the

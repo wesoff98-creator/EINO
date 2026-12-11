@@ -80,6 +80,13 @@ http {
 }
 EOF
 
+# Created by the runner, before nginx runs: root creates the file on first write
+# and a runner-owned file cannot be truncated afterwards without sudo, which is
+# how a run once died with "target-access.log: Permission denied" after nginx had
+# already started.
+: >"$OUT/target-access.log"
+chmod 666 "$OUT/target-access.log" 2>/dev/null || true
+
 if sudo nginx -c "$CONF" 2>>"$OUT/nginx-error.log"; then
   ok=0
   for i in $(seq 1 30); do
@@ -89,7 +96,6 @@ if sudo nginx -c "$CONF" 2>>"$OUT/nginx-error.log"; then
     sleep 1
   done
   if [ "$ok" = 1 ]; then
-    : >"$OUT/target-access.log"
     echo proxy >"$OUT/target-mode.txt"
     echo "target: proxy on 3000 -> juice shop 3001, wire log at $OUT/target-access.log"
   else

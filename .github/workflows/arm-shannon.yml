@@ -177,7 +177,9 @@ jobs:
           # The harness's own reachability probes go through the same proxy, and a
           # probe counted as the arm's request would be the harness grading itself.
           # Everything before this line is setup; everything after it is the arm.
-          : > out/target-access.log
+          # sudo because nginx wrote this file as root; a runner-owned truncate
+          # fails with "Permission denied" and takes the step down with it.
+          sudo sh -c ': > out/target-access.log'
           echo "wire log cleared before the arm started; only the arm's requests are counted" \
             | tee out/wire-cleared.txt
 
