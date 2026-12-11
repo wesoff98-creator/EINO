@@ -1,0 +1,31 @@
+{
+  "_comment": [
+    "Shannon's models.json: our llama.cpp server described as a provider it does not carry.",
+    "Shannon runs the scan inside a Docker worker, so the server is host.docker.internal,",
+    "not localhost. 'api' must be openai-completions: llama.cpp serves /v1/chat/completions,",
+    "not the OpenAI Responses path that a curated 'openai:' provider would require.",
+    "The key is a placeholder: docs/ai-providers.md says a local server ignores it, but",
+    "Shannon refuses to start a provider with no credential. It is not a secret and it is",
+    "not a credential for anything: the file is safe to commit for that reason."
+  ],
+  "providers": {
+    "local": {
+      "baseUrl": "http://host.docker.internal:8092/v1",
+      "api": "openai-completions",
+      "apiKey": "local-no-key-required",
+      "models": [
+        {
+          "id": "qwen2.5-3b-instruct",
+          "name": "Qwen2.5 3B Instruct Q4_K_M (llama.cpp, pinned sha256)",
+          "input": ["text"],
+          "contextWindow": 8192,
+          "maxTokens": 4096,
+          "compat": {
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": false
+          }
+        }
+      ]
+    }
+  }
+}
