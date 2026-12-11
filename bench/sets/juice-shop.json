@@ -1,0 +1,4 @@
+{"set":"juice-shop","root":"http://127.0.0.1:3000/","max_pages":25,"depth":2,
+ "classes":["proof.echo","proof.differential","proof.redirect","proof.cors","proof.headers","proof.ssti","proof.traversal"],
+ "truth":"../truth/juice-shop.jsonl",
+ "notes":"tranche 1 of the truth file: 5 positives and 2 control rows, each cited to a source line. The classes are the ones the tool proves without an account; the authenticated rows (bola, storedxss) are out of this set until a session is provisioned."}

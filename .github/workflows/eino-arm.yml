@@ -54,9 +54,11 @@ jobs:
 
       - name: Build llama.cpp server
         run: |
-          curl -L --fail -o /tmp/llama.zip \
-            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_RELEASE}/llama-${LLAMA_RELEASE}-bin-ubuntu-x64.zip"
-          unzip -q /tmp/llama.zip -d /tmp/llama
+          # The asset is a .tar.gz in this release, not a .zip; the name was checked
+          # against the release's own asset list before the job was written.
+          curl -L --fail -o /tmp/llama.tgz \
+            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_RELEASE}/llama-${LLAMA_RELEASE}-bin-ubuntu-x64.tar.gz"
+          mkdir -p /tmp/llama && tar xzf /tmp/llama.tgz -C /tmp/llama
           find /tmp/llama -name 'llama-server' -type f | head -1 | tee out/llama-server.path
 
       - name: Start the model
@@ -72,7 +74,7 @@ jobs:
 
       - name: Start the target
         run: |
-          docker run -d --name target -p 3000:3000 bkimminich/juice-shop:20.5.0
+          docker run -d --name target -p 3000:3000 bkimminich/juice-shop:v20.5.0
           for i in $(seq 1 120); do
             curl -fsS -m 2 -o /dev/null http://127.0.0.1:3000/ && break
             sleep 1
