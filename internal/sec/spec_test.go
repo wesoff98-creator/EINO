@@ -142,3 +142,39 @@ func TestSpecPageURLCarriesTheNamedParameters(t *testing.T) {
 		t.Fatalf("url = %s", got)
 	}
 }
+
+func TestOnlyAClassThatWritesABodyRunsOnABodyParameter(t *testing.T) {
+	// A body field can only be tested by a class that sends a body. A GET-only
+	// class pointed at one would put the field name in a query string the
+	// endpoint does not read, and the run would look like a test that found
+	// nothing, which is the worst of both.
+	writes := map[string]bool{
+		ProofStoredXSS: true, ProofMassAssign: true, ProofCMDI: true, ProofXXE: true,
+		ProofEcho: false, ProofSSTI: false, ProofDifferential: false, ProofRedirect: false,
+		ProofSSRF: false, ProofTime: false, ProofOOB: false, ProofCORS: false,
+	}
+	for class, want := range writes {
+		if got := WritesBody(class); got != want {
+			t.Fatalf("WritesBody(%s) = %v, want %v", class, got, want)
+		}
+	}
+}
+
+func TestAPostEndpointWithBodyFieldsBecomesAPageWithBodyParams(t *testing.T) {
+	doc, err := ParseSpec([]byte(specJSON), "http://h/openapi.json")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	var found bool
+	for _, ep := range doc.Endpoints {
+		if ep.Path == "/api/comments" {
+			found = true
+			if ep.Method != "POST" || len(ep.Body) != 2 {
+				t.Fatalf("the POST endpoint must carry its body fields: %+v", ep)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the document's POST endpoint is missing")
+	}
+}

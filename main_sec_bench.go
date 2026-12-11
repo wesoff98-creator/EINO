@@ -226,9 +226,10 @@ func secBenchRun(args []string) {
 		}
 		added := 0
 		for _, ep := range doc.Endpoints {
-			if ep.Method != "GET" {
-				// The provers send GET requests today, so a POST-only endpoint
-				// would be counted as tested and tested by the wrong method.
+			if ep.Method != "GET" && len(ep.Body) == 0 {
+				// A method with nothing to send is not a page this tool can
+				// test yet. A POST endpoint that names body fields is, and only
+				// the classes that write a body will run on those fields.
 				continue
 			}
 			pageURL := sec.SpecPageURL(origin, ep.Path, ep.Query)
@@ -240,9 +241,12 @@ func secBenchRun(args []string) {
 				continue
 			}
 			seen[sec.BenchURLKey(pageURL)] = true
-			params := make([]sec.Param, 0, len(ep.Query))
+			params := make([]sec.Param, 0, len(ep.Query)+len(ep.Body))
 			for _, q := range ep.Query {
 				params = append(params, sec.Param{Name: q, Where: "query"})
+			}
+			for _, b := range ep.Body {
+				params = append(params, sec.Param{Name: b, Where: "body"})
 			}
 			res.Pages = append(res.Pages, sec.CrawledPage{URL: pageURL, Status: 200, Depth: 0, Params: params})
 			if err := eng.RecordSpecDiscover(t, doc.URL, pageURL, ep.Query); err != nil {
@@ -250,10 +254,10 @@ func secBenchRun(args []string) {
 			}
 			added++
 		}
-		fmt.Printf("spec: %s %s at %s: %d endpoint(s), %d GET page(s) added, %d body parameter(s) named\n",
+		fmt.Printf("spec: %s %s at %s: %d endpoint(s), %d page(s) added, %d body parameter(s) named\n",
 			doc.Title, doc.Version, doc.URL, len(doc.Endpoints), added, doc.BodyParams)
 		if doc.BodyParams > 0 {
-			fmt.Printf("spec: %d body parameter(s) are named by the document and are not tested yet: body testing is not built\n", doc.BodyParams)
+			fmt.Printf("spec: %d body parameter(s) named by the document; the classes that write a body test them, and a class that sends its payload in the query string does not run on them\n", doc.BodyParams)
 		}
 	}
 
@@ -380,6 +384,11 @@ func benchDrive(ctx context.Context, eng *sec.Eng, set sec.BenchSet, res sec.Cra
 				if seen[key] {
 					continue
 				}
+				if p.Where == "body" && !sec.WritesBody(class) {
+					// A class that sends its payload in the query string cannot
+					// test a field the endpoint reads from the body.
+					continue
+				}
 				seen[key] = true
 				ok, err := benchProve(ctx, eng, class, page.URL, p.Name, p.Where, set, timeout)
 				if err != nil {
@@ -421,8 +430,17 @@ func benchProve(ctx context.Context, eng *sec.Eng, class, rawURL, param, where s
 	if dayLeft == 0 {
 		return false, fmt.Errorf("the day's request cap is spent; the bench stops rather than reporting a number it could not reach")
 	}
+	payload := set.TraversalPayload
+	if where == "body" && sec.WritesBody(class) {
+		// A write class needs a second page to read the value back from. The
+		// page it wrote to is the honest default, and a set can name another.
+		payload = strings.TrimSpace(set.WriteReadURL)
+		if payload == "" {
+			payload = rawURL
+		}
+	}
 	_, stored, perr := eng.RunProof(ctx, class, t, sec.ProofTarget{URL: rawURL, Param: param,
-		Payload: set.TraversalPayload, Canary: set.TraversalCanary}, sec.OriginScripted, time.Duration(timeout)*time.Second)
+		Payload: payload, Canary: set.TraversalCanary}, sec.OriginScripted, time.Duration(timeout)*time.Second)
 	if perr != nil {
 		return false, nil
 	}

@@ -471,6 +471,19 @@ func NeedsParam(class string) bool {
 	return true
 }
 
+// WritesBody says whether a class sends the parameter in a request body rather
+// than in the query string. A body parameter discovered from a document or a
+// JSON endpoint can only be tried by these classes: a GET-only class pointed at
+// a body field would send the field name in a query string the endpoint does not
+// read, and the run would look like a test that found nothing.
+func WritesBody(class string) bool {
+	switch class {
+	case ProofStoredXSS, ProofMassAssign, ProofCMDI, ProofXXE:
+		return true
+	}
+	return false
+}
+
 // proveSSTI asks the parameter to do arithmetic in a template expression. The
 // result and a random token are sent together, so a page that reflects the
 // input shows the expression and a page that evaluates it shows the number.

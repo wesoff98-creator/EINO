@@ -80,6 +80,10 @@ type BenchSet struct {
 	// proxy log, an API spec or a URL list starts from URLs. Each seed is
 	// checked against the scope like any other URL and each request is counted.
 	Seeds []string `json:"seeds,omitempty"`
+	// WriteReadURL is where a write class reads its value back from, when the
+	// page it wrote to does not render it. Empty means read back from the page
+	// that was written to.
+	WriteReadURL string `json:"write_read_url,omitempty"`
 	// Notes is for the reader: what this set is, and what it is not.
 	Notes string `json:"notes,omitempty"`
 }

@@ -1,3 +1,4 @@
 {"id": "at-ssrf-fetch", "class": "proof.ssrf", "url": "http://127.0.0.1:8097/fetch?url=1", "param": "url", "note": "fixture target (bench/targets/atlas, not in the tree): the /fetch handler calls urlopen on the url parameter, so it fetches whatever it is told"}
 {"id": "at-time-timing", "class": "proof.time", "url": "http://127.0.0.1:8097/timing?id=1", "param": "id", "note": "fixture target: /timing sleeps one second when the id contains 'sleep'"}
 {"id": "at-clean-timing", "class": "proof.echo", "url": "http://127.0.0.1:8097/timing?id=1", "param": "id", "control": true, "note": "control row: /timing echoes nothing, so proof.echo must not fire there"}
+{"id": "at-stored-xss-comments", "class": "proof.storedxss", "url": "http://127.0.0.1:8097/comments", "param": "comment", "note": "fixture target: POST /comments stores the JSON comment field and GET /comments renders it raw, so a marker posted as a body field comes back unescaped"}

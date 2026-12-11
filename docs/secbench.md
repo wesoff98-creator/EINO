@@ -1551,3 +1551,36 @@ The six unit tests for this are in `internal/sec/spec_test.go`: a JSON document,
 an SPA shell that must not parse, a fetch that finds the document and records every attempt,
 a candidate the scope refuses (no request may reach it), and the page URL that carries the
 named parameters.
+
+## Body parameters: a JSON endpoint is testable, and only a class that writes can test it
+
+A parameter that lives in a request body is invisible to a crawler that only reads query
+strings and form fields. The document closes that gap: a POST endpoint whose request body
+names fields becomes a page whose parameters carry `where: body`, and the classes that send a
+body test them.
+
+The other half is the guard. A class that sends its payload in the query string pointed at a
+body field would put the field name somewhere the endpoint never reads, and the run would
+report a test that found nothing. So a body parameter is only tried by a class that writes one
+(`proof.storedxss`, `proof.massassign`, `proof.cmdi`, `proof.xxe`), and the rest are skipped
+there by name, not silently.
+
+Measured on the atlas fixture, 2026-12-11, after `POST /comments` began reading the JSON
+`comment` field its document names:
+
+    spec: atlas 1.0 at http://127.0.0.1:8097/openapi.json: 4 endpoint(s), 4 page(s) added, 1 body parameter(s) named
+    page 2/5 http://127.0.0.1:8097/comments (1 param(s))
+      proof.headers          -            http://127.0.0.1:8097/comments -> nothing
+      proof.storedxss        comment      http://127.0.0.1:8097/comments -> confirmed
+
+| set | spec rows | detected | missed | clean rows kept | precision | recall | FPR | requests | wall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| atlas (4 truth rows, all spec-discovered) | 4 | 2 | 1 | 1 of 1 | 1.000 | 0.667 | 0.000 | 27 | 0.91 s |
+
+The stored-XSS row (`F-aa607522`) was found through the body field the document named and
+nothing else: no crawl reached `/comments`, and no seed pointed at it. The timing row was found
+on `/timing?id=`. The SSRF row on `/fetch?url=` was tested and not found, and the control row
+stayed clean.
+
+Two tests cover the new shape: the write-class table (`WritesBody`) and the POST endpoint
+carrying its body fields through the parser.

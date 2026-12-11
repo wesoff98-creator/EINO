@@ -6,9 +6,11 @@
     "proof.echo",
     "proof.ssrf",
     "proof.time",
-    "proof.headers"
+    "proof.headers",
+    "proof.storedxss"
   ],
   "max_pages": 12,
   "depth": 1,
-  "notes": "A fixture target that publishes an OpenAPI document at /openapi.json, used to prove spec-driven discovery end to end. The target itself is bench/targets/atlas and is not in the tree; the truth rows cite the handler that makes each row true. Not part of the head-to-head: the head-to-head target is Juice Shop, which publishes no spec at all."
+  "notes": "A fixture target that publishes an OpenAPI document at /openapi.json, used to prove spec-driven discovery end to end. The target itself is bench/targets/atlas and is not in the tree; the truth rows cite the handler that makes each row true. Not part of the head-to-head: the head-to-head target is Juice Shop, which publishes no spec at all.",
+  "write_read_url": "http://127.0.0.1:8097/comments"
 }
