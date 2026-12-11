@@ -117,17 +117,35 @@ jobs:
             "$RUNNER_TEMP/juice-shop" 2>&1 | tail -3 | tee out/juice-clone.log
           git -C "$RUNNER_TEMP/juice-shop" rev-parse HEAD | tee -a out/juice-clone.log
 
+      - name: Write the model config for the address a container can reach
+        run: |
+          # The scan runs in Shannon's worker container, so 127.0.0.1 is the
+          # container. host.docker.internal is the documented name for the host and
+          # did not work on a runner: the scan failed its preflight with "the
+          # provider rejected the model request" while llama.cpp logged no request
+          # at all, so the name never arrived. The host's docker0 address is a real
+          # IP, needs no name resolution inside the container, and is the fallback
+          # order here: docker0 first, the documented name second.
+          HOST_IP=$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+          if [ -z "$HOST_IP" ]; then HOST_IP=host.docker.internal; fi
+          echo "model host address: $HOST_IP" | tee out/model-host.txt
+          sed "s|__BASE_URL__|http://$HOST_IP:8092/v1|" bench/arms/models.json.tmpl > out/models.json
+          grep -n 'baseUrl' out/models.json | tee -a out/model-host.txt
+          echo "MODEL_BASE=http://$HOST_IP:8092/v1" >> "$GITHUB_ENV"
+
       - name: Prove a container can reach the model and the target
         run: |
-          # The scan runs in Shannon's worker container, so the addresses that
-          # matter are the ones a container sees. This is the check whose absence
-          # let the first run fail with no model request at all.
+          # The same two addresses the scan will use, asked from a container on a
+          # user-defined network, which is what Shannon's worker sits on: the
+          # default bridge answering does not prove that network can.
           set +e
-          docker run --rm --add-host host.docker.internal:host-gateway curlimages/curl:latest \
-            -sS -m 20 -o /dev/null -w 'model_http=%{http_code}\n' \
-            http://host.docker.internal:8092/v1/models 2>&1 | tee out/probe.txt
-          docker run --rm --add-host host.docker.internal:host-gateway curlimages/curl:latest \
-            -sS -m 20 -o /dev/null -w 'target_http=%{http_code}\n' \
+          docker network create arm-probe >/dev/null 2>&1 || true
+          docker run --rm --network arm-probe --add-host host.docker.internal:host-gateway \
+            curlimages/curl:latest -sS -m 20 -o /dev/null \
+            -w "model_http=%{http_code} via $MODEL_BASE\n" "$MODEL_BASE/models" 2>&1 | tee out/probe.txt
+          docker run --rm --network arm-probe --add-host host.docker.internal:host-gateway \
+            curlimages/curl:latest -sS -m 20 -o /dev/null \
+            -w "target_http=%{http_code} via host.docker.internal:3000\n" \
             http://host.docker.internal:3000/ 2>&1 | tee -a out/probe.txt
           cat out/probe.txt
 
@@ -139,7 +157,7 @@ jobs:
           timeout 600 shannon start \
             -u http://host.docker.internal:3000 \
             -r "$RUNNER_TEMP/juice-shop" \
-            --models-config "$PWD/bench/arms/models.json" \
+            --models-config "$PWD/out/models.json" \
             --validate-model -y 2>&1 | tee out/shannon-validate.log
           echo "validate exit: $?" | tee -a out/shannon-validate.log
 
@@ -150,7 +168,7 @@ jobs:
           stdbuf -oL -eL timeout --signal=TERM "${{ inputs.wall }}" shannon start \
             -u http://host.docker.internal:3000 \
             -r "$RUNNER_TEMP/juice-shop" \
-            --models-config "$PWD/bench/arms/models.json" \
+            --models-config "$PWD/out/models.json" \
             -o "$PWD/out/shannon-deliverables" \
             -w juice-arm -y --follow --keep-container 2>&1 | tee out/shannon.log
           echo "run exit: $?" | tee -a out/shannon.log
@@ -166,6 +184,16 @@ jobs:
             echo "=== container $c ==="
             docker logs --tail 400 "$c" 2>&1
           done | tee out/shannon-container.log
+          for c in $(docker ps -aq --filter ancestor=keygraph/shannon:${SHANNON_VERSION}); do
+            echo "=== worker $c hosts and network ==="
+            docker inspect "$c" --format 'network={{.HostConfig.NetworkMode}} extra_hosts={{json .HostConfig.ExtraHosts}}'
+            docker exec "$c" cat /etc/hosts 2>&1 | head -20
+            echo "=== worker $c reaches the model? ==="
+            docker exec "$c" node -e "fetch(process.argv[1]).then(r=>console.log('model status', r.status)).catch(e=>console.log('model error', e.message))" \
+              "$MODEL_BASE/models" 2>&1
+            echo "=== worker $c reaches the target? ==="
+            docker exec "$c" node -e "fetch('http://host.docker.internal:3000/').then(r=>console.log('target status', r.status)).catch(e=>console.log('target error', e.message))" 2>&1
+          done | tee out/shannon-worker-probe.log
           find "$HOME/.shannon" -maxdepth 4 -type f 2>/dev/null | head -60 | tee out/shannon-home-files.txt
           find "$HOME/.shannon" -name 'error.log' -print -exec tail -60 {} \; 2>/dev/null | tee out/shannon-home-errors.log
           timeout 60 shannon logs juice-arm 2>&1 | tail -100 | tee out/shannon-logs-tail.txt

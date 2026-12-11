@@ -1,0 +1,37 @@
+{
+  "_comment": [
+    "Shannon's model config, with the address filled in on the runner.",
+    "The worker scans inside a container, so it cannot use 127.0.0.1, and",
+    "host.docker.internal did not resolve for it on a GitHub runner: the scan failed",
+    "its preflight with 'the provider rejected the model request' while llama.cpp",
+    "logged no request at all, so the name never reached the server. The workflow",
+    "substitutes __BASE_URL__ with the host's docker0 address, which is a real host",
+    "IP and needs no name resolution inside the container, and keeps",
+    "host.docker.internal only as the fallback when docker0 does not exist.",
+    "'api' must be openai-completions: llama.cpp serves /v1/chat/completions, not the",
+    "OpenAI Responses path a curated 'openai:' provider would require.",
+    "The key is a placeholder. docs/ai-providers.md says a local server ignores it,",
+    "but Shannon refuses to start a provider with no credential. It is not a secret",
+    "and it is not a credential for anything, which is why this file is safe to commit."
+  ],
+  "providers": {
+    "local": {
+      "baseUrl": "__BASE_URL__",
+      "api": "openai-completions",
+      "apiKey": "local-no-key-required",
+      "models": [
+        {
+          "id": "qwen2.5-3b-instruct",
+          "name": "Qwen2.5 3B Instruct Q4_K_M (llama.cpp, pinned sha256)",
+          "input": ["text"],
+          "contextWindow": 8192,
+          "maxTokens": 4096,
+          "compat": {
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": false
+          }
+        }
+      ]
+    }
+  }
+}
