@@ -29,7 +29,7 @@ import (
 	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
-const version = "0.1.1"
+const version = "0.1.2"
 
 // buildDate is set at build time with -X main.buildDate=<date>. A report names
 // the build that produced it, so a reader can tell two runs apart.
@@ -683,7 +683,10 @@ func listModels(args []string) {
 	pool := gateway.NewPool(cfg)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	for _, p := range pool.ProbeAll(ctx) {
+	probes := pool.ProbeAll(ctx)
+	reachable := map[string]bool{}
+	for _, p := range probes {
+		reachable[p.Name] = p.OK
 		fmt.Printf("%s  %s\n", p.Name, p.BaseURL)
 		if !p.OK {
 			fmt.Printf("  unreachable: %s\n", p.Err)
@@ -693,6 +696,21 @@ func listModels(args []string) {
 			fmt.Printf("  %s\n", m)
 		}
 		fmt.Println()
+	}
+	// The chain is what a run actually walks, so print it and say which entry it
+	// would reach. A provider that is configured, healthy and absent from every
+	// route is the failure this line exists to make visible.
+	for _, task := range []string{config.TaskChat, config.TaskLongReasoning, config.TaskToolHeavy, config.TaskSmallEdit} {
+		chain := cfg.Chain(task)
+		pick := "none reachable"
+		for _, ref := range chain {
+			if reachable[config.SplitRefString(ref)] {
+				pick = ref
+				break
+			}
+		}
+		fmt.Printf("route %-15s %s\n", task, strings.Join(chain, " → "))
+		fmt.Printf("  picks %s\n", pick)
 	}
 }
 
@@ -715,11 +733,18 @@ func providerCmd(args []string) {
 	}
 	cfg := loadConfig(*cfgPath)
 	cfg.AddProvider(config.Provider{Name: *name, BaseURL: *url, APIKey: *key, Model: *model, Kind: *kind})
+	// A provider that is saved but not on a route is a provider the run never
+	// tries. Adding one puts it first on every route, because it is the one the
+	// person just configured and the defaults in a fresh config are two local
+	// gateways most machines do not run.
+	ref := *name + "/" + *model
+	cfg.PromoteProvider(ref)
 	if err := cfg.Save(*cfgPath); err != nil {
 		fmt.Fprintf(os.Stderr, "eino: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Printf("added %s → %s (saved to %s)\n", *name, *url, config.Path())
+	fmt.Printf("routes: every task now tries %s first\n", ref)
 }
 
 func demoCmd(args []string) {

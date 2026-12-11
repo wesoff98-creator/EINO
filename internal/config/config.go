@@ -4,9 +4,11 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // Provider is one OpenAI-compatible endpoint EINO can talk to.
@@ -120,11 +122,24 @@ func Home() string {
 		return h
 	}
 	home, err := os.UserHomeDir()
-	if err != nil {
+	if err != nil || home == "" {
+		// A proot or a stripped Termux shell can run without HOME. Falling back
+		// to a relative path keeps the tool working, but a person has to know
+		// where their scopes and audit logs went, so the fallback says so once,
+		// out loud, rather than writing into whatever directory they happened to
+		// be standing in without a word.
+		warnHomeOnce.Do(func() {
+			fmt.Fprintf(os.Stderr, "eino: HOME is not set, so everything this tool keeps lives in ./.eino under the current directory. Set EINO_HOME to choose the place yourself.\n")
+		})
 		return ".eino"
 	}
 	return filepath.Join(home, ".eino")
 }
+
+// warnHomeOnce keeps the missing-HOME warning to one line per process: the
+// fallback is used by nearly every command, and a warning on each call would
+// bury the output it is meant to protect.
+var warnHomeOnce sync.Once
 
 // Path is the config file location.
 func Path() string { return filepath.Join(Home(), "config.json") }
@@ -307,6 +322,33 @@ func (c *Config) RouteTo(ref string) bool {
 		}
 		c.Routes[task] = append(append([]string(nil), chain...), ref)
 		changed = true
+	}
+	return changed
+}
+
+// PromoteProvider puts ref at the head of every task chain. This is what
+// adding a provider has to do: the person just configured it, and the defaults
+// in a fresh config point at two local gateways that most machines do not run.
+// Leaving it out of the chains entirely was the worst version of that bug: the
+// provider was saved, the run never tried it, and the failure said nothing about
+// why. RouteTo appends a last resort; this one makes it the first choice.
+func (c *Config) PromoteProvider(ref string) bool {
+	if c.Routes == nil {
+		c.Routes = Default().Routes
+	}
+	changed := false
+	for _, task := range []string{TaskSmallEdit, TaskLongReasoning, TaskToolHeavy, TaskChat} {
+		chain := c.Routes[task]
+		out := []string{ref}
+		for _, r := range chain {
+			if r != ref {
+				out = append(out, r)
+			}
+		}
+		if len(chain) == 0 || chain[0] != ref {
+			changed = true
+		}
+		c.Routes[task] = out
 	}
 	return changed
 }
