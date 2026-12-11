@@ -496,9 +496,23 @@ func ScoreBench(in ScoreInput) BenchScore {
 			}
 		default:
 			s.CleanRows++
-			if len(matched) > 0 {
+			// A control row makes one claim: the class it names must not fire
+			// on this page and parameter. Two things are filtered out here. A
+			// finding that already answered a planted row is one answer, not
+			// two: claiming it again as a false positive counted the same
+			// finding as a true positive and a false positive at once, which is
+			// how one SQLi finding made the false positive rate 0.500. And a
+			// finding of another class is not what this row is about.
+			var onRow []*scoredFinding
+			for _, sf := range matched {
+				if sf.used || sf.class != row.Class {
+					continue
+				}
+				onRow = append(onRow, sf)
+			}
+			if len(onRow) > 0 {
 				br.Status = BenchFalsePositive
-				for _, sf := range matched {
+				for _, sf := range onRow {
 					sf.used = true
 					br.Findings = append(br.Findings, sf.f.ID)
 					if !containsStr(br.CaughtBy, sf.class) {

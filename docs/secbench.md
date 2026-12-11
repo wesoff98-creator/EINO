@@ -1441,3 +1441,52 @@ What the pair says, in plain terms:
 
 The crawl-only row stays in the table and in the artifact. A number that moved keeps the row
 it moved from.
+
+### Correction: the 0.500 false positive rate was one finding counted twice
+
+The row above is left as it was written, because it is what the measurement said at the
+time. It was wrong, and here is how.
+
+`jc-clean-search-redirect` sits on the same URL and parameter as the planted row
+`jc-sqli-search` (`/rest/products/search?q=apple`). The scorer's clean-row branch matched any
+finding on that URL and parameter without asking whether that finding had already answered
+another row, so one finding, `F-93f8110d` from `proof.differential`, was claimed as a true
+positive by the planted row and as a false positive by the control. `sf.used` was set at
+`internal/sec/bench.go:467` and `:502` and never read in that branch.
+
+Two fixes:
+
+- a clean row now ignores a finding that already answered a planted row, because one finding
+  is one answer;
+- a clean row now matches only findings of the class it names, because a control row makes
+  exactly one claim: this class must not fire here.
+
+The corrected pair, same set, same target, same build, one thing different:
+
+| arm | detected | missed | never tested | seeded rows | precision | recall | recall* | FPR | requests | wall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crawl only | 0 | 0 | 5 | 0 | n/a | n/a | 0.000 | 0.000 (0 of 2 clean rows) | 5 | 0.07 s |
+| crawl + 6 seeds | 1 | 2 | 2 | 5 | 1.000 (1/1) | 0.333 (1/3) | 0.200 (1/5) | 0.000 (0 of 2 clean rows) | 156 | 2.94 s |
+
+The FPR is a rate over two rows that were actually scored as clean, which it never was before
+tonight. Precision is 1.000 because one finding was raised and it was real.
+
+### What the four unfound rows actually did, from the audit chain
+
+- `jc-open-redirect`: payload sent, prover ran, no finding. Run 65, result "the answer was
+  406 with no Location header, so it is not a redirect". The row is the problem, not the
+  prover: `lib/insecurity.ts:136` allows a redirect when the URL *contains* an allowlisted
+  string, so a bare offsite URL is refused with 406 by design. Verified against the running
+  app on 2026-12-11: `?to=https://evil.example/` answers 406, and
+  `?to=https://evil.example/?u=https://github.com/juice-shop/juice-shop` answers 302. The bug
+  is real and this row cannot be scored until a row can carry its own payload for the prover
+  to substitute, which is not built yet. The prover is not touched.
+- `jc-user-enum`: payloads sent, 11 requests, "no context differentiated". The differential
+  prover compares payload pairs, so it cannot see a valid-address-versus-bogus-address
+  difference that is visible in the same chain (134 bytes for a known address, 2 bytes for a
+  bogus one). Needs an enumeration prover shape.
+- `jc-basket-bola`: nothing sent. The reachability check answers 401 and the set's account
+  file is not in the tree. Named gap.
+- `jc-stored-xss-feedback`: nothing sent and no discovery record. The endpoint takes a JSON
+  body, and the parameter reader only looks at query parameters, so `comment` was never
+  discovered. Needs body-parameter discovery.
