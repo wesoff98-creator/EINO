@@ -1,7 +1,8 @@
 # EINO
 
-A terminal coding agent in Go. One static binary, a TUI built for a phone
-keyboard, and a model layer that keeps working when a free model runs out.
+One static Go binary with two jobs: a terminal security agent for pentests you
+are authorised to run (`eino sec`), and a coding agent with a TUI built for a
+phone keyboard and a model layer that keeps working when a free model runs out.
 
 EINO does not sell or grant tokens. You bring your own providers. What it adds
 is the part those providers leave to you: pick a model per task, order the
