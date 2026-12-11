@@ -122,6 +122,11 @@ type Session struct {
 	Task      string
 	// Todos is the plan the model keeps for this session.
 	Todos *tools.TodoList
+	// ApproveScopePlan is set by the operator flag that says: approve the plan
+	// this run builds from the scope I already signed. It approves that plan and
+	// nothing else: a step the plan does not contain, or a change to one, is
+	// still a question for a person.
+	ApproveScopePlan bool
 	// Sec is the engagement in the security profile, nil in the coding
 	// profile. When it is set, a security step needs an approved plan.
 	Sec *sec.Eng
@@ -303,6 +308,13 @@ func (s *Session) AttachSecurity(e *sec.Eng) {
 		fmt.Fprintln(os.Stderr, "PLAYBOOK OFF: EINO_PLAYBOOK=off, the weak-model layer is disabled in this run")
 	} else {
 		fmt.Fprintln(os.Stderr, "PLAYBOOK ON: discovery gates, turn budget and end states are enforced")
+	}
+	// A security run with no approved plan is dead on arrival: every step is
+	// refused, the model is told to wait for a human, and the turn ends saying
+	// the model produced nothing. Build the plan from the signed scope before
+	// the first turn, so the engagement can actually run.
+	if !s.ensurePlan() {
+		s.emit(Event{Kind: KindInfo, Text: planHint()})
 	}
 }
 
@@ -1180,9 +1192,49 @@ func (s *Session) firstPromptURL() string {
 			if strings.HasPrefix(field, "http://") || strings.HasPrefix(field, "https://") {
 				return field
 			}
+			// A person types a target the way they say it: host and port, no
+			// scheme. Not seeing that left the layer with nothing to read on a
+			// request as ordinary as "test 127.0.0.1:8097".
+			if hostPortOnly(field) {
+				scheme := "http://"
+				if strings.HasSuffix(field, ":443") {
+					scheme = "https://"
+				}
+				return scheme + field
+			}
 		}
 	}
 	return ""
+}
+
+// hostPortOnly reports whether a word is a host with an optional port and
+// nothing else, so a target typed the way a person says it can become a URL.
+func hostPortOnly(word string) bool {
+	if word == "" || strings.ContainsAny(word, " /@") {
+		return false
+	}
+	host := word
+	if i := strings.LastIndex(word, ":"); i > 0 {
+		host = word[:i]
+		port := word[i+1:]
+		if port == "" {
+			return false
+		}
+		for _, r := range port {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	if host == "" || strings.HasPrefix(host, ".") {
+		return false
+	}
+	for _, l := range strings.Split(host, ".") {
+		if l == "" {
+			return false
+		}
+	}
+	return strings.Contains(host, ".") || host == "localhost"
 }
 
 // layerDiscover reads the page the person asked about, because the model read
@@ -1204,17 +1256,37 @@ func (s *Session) layerDiscover(ctx context.Context) {
 		s.emit(Event{Kind: KindInfo, Text: "the layer could not read the page: " + err.Error()})
 		return
 	}
-	d, derr := sec.Discover(ctx, sec.HTTPGet{}, raw)
-	if derr != nil {
-		s.emit(Event{Kind: KindInfo, Text: "the layer could not read the page: " + derr.Error()})
+	// The deterministic first action is a crawl, not one page: a site is a set of
+	// pages, and the page a person names is rarely the one with the input worth
+	// testing. The crawl stays on the host and port it started from, and every
+	// request it sends is counted and logged under the layer's own tool name.
+	res, cerr := sec.Crawl(ctx, sec.HTTPGet{}, raw, sec.CrawlOpts{
+		MaxPages: 25, MaxDepth: 1,
+		Allow: func(u string) error { _, err := s.Sec.Guard.CheckURL(u); return err },
+	})
+	if cerr != nil {
+		s.emit(Event{Kind: KindInfo, Text: "the layer could not read the page: " + cerr.Error()})
 		return
 	}
+	_ = s.Sec.RecordCrawl(t, res)
+	_, _ = s.Sec.RecordCrawlRequests(res)
+	if res.PagesRead() == 0 {
+		s.emit(Event{Kind: KindInfo, Text: "the layer read nothing: the target did not answer"})
+		return
+	}
+	d := res.Pages[0]
 	names := sec.ParamNames(d.Params)
-	_, _ = s.Sec.RecordRequest("sec_layer", "GET", d.URL, d.Status, d.Bytes, 0, nil)
-	_, _ = s.Sec.RecordLayerDiscover(t, raw, names)
+	for _, pg := range res.Pages {
+		if pg.Err == "" && len(pg.Params) > 0 {
+			d, names = pg, sec.ParamNames(pg.Params)
+			break
+		}
+	}
+	_, _ = s.Sec.RecordLayerDiscover(t, d.URL, names)
 	p.ObserveDiscovery(d.URL, names)
 	s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf(
-		"the model produced no discovery: the layer read %s itself and found %s", raw, sec.Plural(len(names), "parameter", "parameters"))})
+		"the model produced no discovery: the layer crawled %s, read %d page(s) and found %s on %s",
+		raw, res.PagesRead(), sec.Plural(len(names), "parameter", "parameters"), d.URL)})
 }
 
 // playbookState prints one line about where the playbook stands. It exists

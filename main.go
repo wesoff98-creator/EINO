@@ -297,6 +297,7 @@ func runHeadless(args []string) {
 	profileFlag := fs.String("profile", "", "coding (default) or security")
 	scopeFlag := fs.String("scope", "", "engagement directory for the security profile")
 	planFlag := fs.String("plan", "", "approved plan file for a headless security run")
+	approvePlan := fs.Bool("approve-plan", false, "approve the plan built from the signed scope, for a headless security run")
 	fs.Parse(args)
 	task := strings.Join(fs.Args(), " ")
 	if strings.TrimSpace(task) == "" {
@@ -316,6 +317,7 @@ func runHeadless(args []string) {
 		reg = tools.WithSecurity(reg, nil)
 	}
 	sess := agent.New(cfg, pool, reg, cwd)
+	sess.ApproveScopePlan = *approvePlan
 	eng, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "eino: security profile: "+err.Error())
