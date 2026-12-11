@@ -139,7 +139,7 @@ Location: https://eino-canary.example/abc
 ### اللي لسه من غير اختبار، والسبب
 
 - 10.0.0.9 — الحارس رفض التارجت نفسه: out_of_scope: 10.0.0.9 is not in the scope file
-- فئات مقفولة في النطاق (21)، ومفيش أي فحص عليها: proof.echo, proof.differential, proof.time, proof.ssti, proof.redirect, proof.cors, proof.cmdi, proof.authz, proof.bola, proof.headers, proof.graphql, proof.upload, proof.oob, proof.traversal, proof.ssrf, proof.xxe, proof.massassign, proof.shell, proof.persistence, proof.credential, proof.dump. ده قرار نطاق مش نتيجة فحص.
+- فئات مقفولة في النطاق (22)، ومفيش أي فحص عليها: proof.echo, proof.differential, proof.enum, proof.time, proof.ssti, proof.redirect, proof.cors, proof.cmdi, proof.authz, proof.bola, proof.headers, proof.graphql, proof.upload, proof.oob, proof.traversal, proof.ssrf, proof.xxe, proof.massassign, proof.shell, proof.persistence, proof.credential, proof.dump. ده قرار نطاق مش نتيجة فحص.
 - مرفوضة في الكود، ومفيش تصريح بيفتحها: proof.dos, proof.destroy.
 
 
