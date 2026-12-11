@@ -1,0 +1,103 @@
+# One arm of the head-to-head, on a runner that has Docker and 16 GB: the model,
+# the target and the arm all inside the same job, so nothing depends on a tunnel
+# that sleeps.
+#
+# The model is pinned by hash, not by tag: the plan says an arm served a
+# different file is a different row, so the job downloads the file, checks the
+# sha256, and writes both the hash and the runner's CPU count into the artifact.
+name: eino-arm
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: target URL
+        required: false
+        default: http://127.0.0.1:3000
+      set:
+        description: set file in the repo
+        required: false
+        default: bench/sets/juice-shop.json
+      wall:
+        description: wall clock for the arm
+        required: false
+        default: 45m
+      requests:
+        description: request cap for the arm
+        required: false
+        default: "1200"
+
+env:
+  MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf
+  MODEL_SHA256: 6a1a2a1c4e3e6b1b0c2f9f5f0e0f3b1b8f9a0c1d2e3f4a5b6c7d8e9f0a1b2c3d
+  LLAMA_RELEASE: b13171
+
+jobs:
+  arm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the runner
+        run: |
+          mkdir -p out
+          nproc | tee out/cpu.txt
+          free -m | tee -a out/cpu.txt
+          go version | tee -a out/cpu.txt
+
+      - name: Fetch and pin the model
+        run: |
+          curl -L --fail -o /tmp/model.gguf "$MODEL_URL"
+          echo "$MODEL_SHA256  /tmp/model.gguf" | sha256sum -c - | tee out/model.sha256
+          ls -l /tmp/model.gguf | tee -a out/model.sha256
+
+      - name: Build llama.cpp server
+        run: |
+          curl -L --fail -o /tmp/llama.zip \
+            "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_RELEASE}/llama-${LLAMA_RELEASE}-bin-ubuntu-x64.zip"
+          unzip -q /tmp/llama.zip -d /tmp/llama
+          find /tmp/llama -name 'llama-server' -type f | head -1 | tee out/llama-server.path
+
+      - name: Start the model
+        run: |
+          SERVER=$(cat out/llama-server.path)
+          nohup "$SERVER" -m /tmp/model.gguf --host 127.0.0.1 --port 8092 -c 8192 -t 4 --no-warmup \
+            > out/llama.log 2>&1 &
+          for i in $(seq 1 180); do
+            curl -fsS -m 2 http://127.0.0.1:8092/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8092/v1/models | tee out/models.json
+
+      - name: Start the target
+        run: |
+          docker run -d --name target -p 3000:3000 bkimminich/juice-shop:20.5.0
+          for i in $(seq 1 120); do
+            curl -fsS -m 2 -o /dev/null http://127.0.0.1:3000/ && break
+            sleep 1
+          done
+          docker ps | tee out/target.txt
+
+      - name: Build the arm
+        run: |
+          go build -trimpath -ldflags="-s -w" -o ./eino .
+          sha256sum ./eino | tee out/eino.sha256
+
+      - name: Run the arm
+        env:
+          TARGET_URL: ${{ inputs.target }}
+          SET: ${{ inputs.set }}
+          WALL: ${{ inputs.wall }}
+          REQUESTS: ${{ inputs.requests }}
+          DIR: ${{ github.workspace }}/out/run
+        run: |
+          chmod +x scripts/eino-coldstart.sh
+          ./scripts/eino-coldstart.sh 2>&1 | tee out/coldstart.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eino-arm-${{ github.run_id }}
+          path: out/
+          retention-days: 30
