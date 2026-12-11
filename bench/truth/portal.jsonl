@@ -1,0 +1,7 @@
+{"id":"pt-sqli-year","set":"portal","vuln":"the invoice filter pastes its year into the query","class":"proof.differential","url":"http://127.0.0.1:8100/portal/invoices?year=2024","param":"year","severity":"high"}
+{"id":"pt-xss-ref","set":"portal","vuln":"the search page reflects the reference unescaped","class":"proof.echo","url":"http://127.0.0.1:8100/portal/search?ref=INV-1001","param":"ref","severity":"medium"}
+{"id":"pt-ssti-note","set":"portal","vuln":"the invoice note goes through a template engine","class":"proof.ssti","url":"http://127.0.0.1:8100/portal/invoice/view?id=INV-1001&note=paid","param":"note","severity":"high"}
+{"id":"pt-traversal-path","set":"portal","vuln":"the export path is joined without a check","class":"proof.traversal","url":"http://127.0.0.1:8100/portal/export?path=reports/q4.csv","param":"path","severity":"high"}
+{"id":"pt-clean-id","set":"portal","vuln":"the invoice id, which is reflected but encoded","class":"","url":"http://127.0.0.1:8100/portal/invoice/view?id=INV-1001&note=paid","param":"id"}
+{"id":"pt-clean-status","set":"portal","vuln":"the status page's decoy parameter, which changes nothing","class":"","url":"http://127.0.0.1:8100/portal/status?verbose=1","param":"verbose"}
+{"id":"pt-unreachable","set":"portal","vuln":"a page on a port nothing is listening on, to prove the unreachable rule","class":"proof.differential","url":"http://127.0.0.1:8101/portal/invoices?year=2024","param":"year","severity":"high"}

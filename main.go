@@ -1,0 +1,710 @@
+// EINO is a terminal coding agent that keeps working when a free model runs out.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ghost0/eino/internal/agent"
+	"github.com/ghost0/eino/internal/checkpoint"
+	"github.com/ghost0/eino/internal/config"
+	"github.com/ghost0/eino/internal/gateway"
+	"github.com/ghost0/eino/internal/mockgw"
+	"github.com/ghost0/eino/internal/sec"
+	"github.com/ghost0/eino/internal/tools"
+	"github.com/ghost0/eino/internal/tui"
+)
+
+const version = "0.1.0"
+
+// buildDate is set at build time with -X main.buildDate=<date>. A report names
+// the build that produced it, so a reader can tell two runs apart.
+var buildDate = ""
+
+// einoToolPath puts the tools EINO installed in front of PATH, so a stale or
+// wrong binary earlier in the path cannot shadow the one the tool checked.
+func einoToolPath() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	dir := filepath.Join(home, ".eino", "bin")
+	if st, err := os.Stat(dir); err == nil && st.IsDir() {
+		os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+}
+
+func main() {
+	einoToolPath()
+	// A closed stdout must not kill the process in the middle of a write. A
+	// person piping `eino sec confirm | head -3` would otherwise lose the
+	// authorization record to SIGPIPE after the summary printed.
+	signal.Ignore(syscall.SIGPIPE)
+	// The report names its own build. Set once, here, so every path that writes
+	// one gets the same answer.
+	sec.ReportVersion = version
+	sec.ReportBuildDate = buildDate
+	args := os.Args[1:]
+	cmd := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd = args[0]
+		args = args[1:]
+	} else if len(args) > 0 {
+		// The version and help flags are commands like any other: a first run
+		// that says "flag provided but not defined: -version" is a bad hello.
+		switch args[0] {
+		case "--version", "-v":
+			cmd = "version"
+			args = args[1:]
+		case "--help", "-h":
+			cmd = "help"
+			args = args[1:]
+		}
+	}
+	switch cmd {
+	case "", "chat":
+		runTUI(args, false)
+	case "connect":
+		runTUI(args, true)
+	case "run":
+		runHeadless(args)
+	case "undo":
+		undoCmd(args)
+	case "sessions":
+		sessionsCmd(args)
+	case "sec":
+		secCmd(args)
+	case "doctor":
+		doctor(args)
+	case "models":
+		listModels(args)
+	case "provider":
+		providerCmd(args)
+	case "demo":
+		demoCmd(args)
+	case "mockgw":
+		mockgwCmd(args)
+	case "version", "--version", "-v":
+		fmt.Println("eino " + version)
+	case "help", "--help", "-h":
+		usage()
+	default:
+		fmt.Fprintf(os.Stderr, "eino: unknown command %q\n\n", cmd)
+		usage()
+		os.Exit(2)
+	}
+}
+
+func usage() {
+	fmt.Print(`eino — a terminal coding agent that keeps working when a free model runs out
+
+usage:
+  eino                     open the TUI in the current directory
+  eino connect             provider screen: detect gateways, models, quota
+  eino run "<task>"        run one task without the TUI
+  eino doctor              probe every provider and report
+  eino models              list models behind each provider
+  eino provider add --name N --url U [--key K] [--model M]
+  eino undo [--session NAME] [--list] [--all]
+  eino demo                write a demo project and two local gateways
+  eino mockgw --port 20128 --kind omniroute
+
+flags for eino / eino run:
+  --config PATH            config file (default ~/.eino/config.json)
+  --root PATH              project root (default the current directory)
+  --yes                    run edit and shell tools without asking
+`)
+}
+
+func loadConfig(path string) *config.Config {
+	cfg, err := config.Load(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "eino: config: %v\n", err)
+		os.Exit(1)
+	}
+	return cfg
+}
+
+func runTUI(args []string, connectMode bool) {
+	fs := flag.NewFlagSet("eino", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file")
+	root := fs.String("root", "", "project root")
+	auto := fs.Bool("yes", false, "auto-approve edits and shell (permission mode auto)")
+	readOnly := fs.Bool("read-only", false, "look and think, change nothing")
+	dryRun := fs.Bool("dry-run", false, "show what would change without changing it")
+	modeFlag := fs.String("mode", "", "permission mode: read-only, ask or auto")
+	sessionName := fs.String("session", "", "save this conversation under a name, and resume it if it exists")
+	profileFlag := fs.String("profile", "", "coding (default) or security")
+	scopeFlag := fs.String("scope", "", "engagement directory for the security profile")
+	fs.Parse(args)
+
+	cfg := loadConfig(*cfgPath)
+	cwd := *root
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	cwd, _ = filepath.Abs(cwd)
+
+	pool := gateway.NewPool(cfg)
+	reg := toolsFor(cfg)
+	if profileOf(cfg, *profileFlag) == "security" {
+		reg = tools.WithSecurity(reg, nil)
+	}
+	sess := agent.New(cfg, pool, reg, cwd)
+	if _, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto); err != nil {
+		fmt.Fprintln(os.Stderr, "eino: security profile: "+err.Error())
+		os.Exit(2)
+	}
+
+	// A named session keeps the conversation across quits, and its checkpoints
+	// follow the same name so /undo still finds this session's edits.
+	sessionPath := ""
+	if *sessionName != "" {
+		sess.Checkpoints = checkpoint.NewStore(filepath.Join(config.Home(), "checkpoints", *sessionName))
+		sess.Shadow = checkpoint.NewShadow(filepath.Join(sess.Checkpoints.Dir, "shadow.git"), cwd)
+		sess.SyncTurn()
+		sessionPath = filepath.Join(agent.SessionsDir(config.Home()), *sessionName+".json")
+		_, _ = sess.Resume(sessionPath)
+	}
+
+	// Permission mode: an explicit flag wins, then the config, then ask.
+	modeName := cfg.PermissionMode
+	if *modeFlag != "" {
+		modeName = *modeFlag
+	}
+	mode, err := tools.ParseMode(modeName)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "eino run: %v\n", err)
+		os.Exit(2)
+	}
+	if *auto {
+		mode = tools.ModeAuto
+	}
+	if *readOnly {
+		mode = tools.ModeReadOnly
+	}
+	pol := tools.NewPolicy(mode)
+	pol.DryRun = *dryRun
+	pol.AllowDestructive = cfg.AllowDestructive
+	// A person is sitting in front of this one, so ask mode can ask. Without
+	// this the interface refuses every edit as if nobody were there, which is
+	// exactly backwards: the prompt is the whole point of the interface.
+	pol.Interactive = true
+	sess.Policy = pol
+	sess.Auto = mode == tools.ModeAuto
+	// Nothing is printed before the interface takes the screen: a stray line
+	// here lands in the alt screen and stays in the scrollback.
+
+	m := tui.New(cfg, pool, sess, cwd, version)
+	if connectMode {
+		m = m.WithConnectMode()
+	}
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	if _, err := p.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "eino: %v\n", err)
+		os.Exit(1)
+	}
+	// Quitting must not throw the conversation away: a named session is saved
+	// on the way out, so the next launch with the same name picks it up.
+	if sessionPath != "" {
+		if err := sess.Save(sessionPath, *sessionName); err != nil {
+			fmt.Fprintf(os.Stderr, "eino: could not save session: %v\n", err)
+		}
+	}
+}
+
+func runHeadless(args []string) {
+	fs := flag.NewFlagSet("eino run", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file")
+	root := fs.String("root", "", "project root")
+	auto := fs.Bool("yes", false, "auto-approve edits and shell (permission mode auto)")
+	readOnly := fs.Bool("read-only", false, "look and think, change nothing")
+	dryRun := fs.Bool("dry-run", false, "show what would change without changing it")
+	modeFlag := fs.String("mode", "", "permission mode: read-only, ask or auto")
+	sessionName := fs.String("session", "", "save this conversation under a name, and resume it if it exists")
+	profileFlag := fs.String("profile", "", "coding (default) or security")
+	scopeFlag := fs.String("scope", "", "engagement directory for the security profile")
+	planFlag := fs.String("plan", "", "approved plan file for a headless security run")
+	fs.Parse(args)
+	task := strings.Join(fs.Args(), " ")
+	if strings.TrimSpace(task) == "" {
+		fmt.Fprintln(os.Stderr, `eino run: give a task, e.g. eino run "fix the retry test"`)
+		os.Exit(2)
+	}
+
+	cfg := loadConfig(*cfgPath)
+	cwd := *root
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	cwd, _ = filepath.Abs(cwd)
+	pool := gateway.NewPool(cfg)
+	reg := toolsFor(cfg)
+	if profileOf(cfg, *profileFlag) == "security" {
+		reg = tools.WithSecurity(reg, nil)
+	}
+	sess := agent.New(cfg, pool, reg, cwd)
+	eng, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "eino: security profile: "+err.Error())
+		os.Exit(2)
+	}
+	if eng != nil && *planFlag != "" {
+		p, perr := sec.LoadPlan(*planFlag)
+		if perr != nil {
+			fmt.Fprintln(os.Stderr, "eino run: "+perr.Error())
+			os.Exit(2)
+		}
+		if verr := p.Validate(eng.Guard); verr != nil {
+			fmt.Fprintln(os.Stderr, "eino run: the plan cannot be approved: "+verr.Error())
+			os.Exit(2)
+		}
+		p.Approve("plan file "+*planFlag, true, time.Now())
+		if serr := sess.SetPlan(p); serr != nil {
+			fmt.Fprintln(os.Stderr, "eino run: "+serr.Error())
+			os.Exit(2)
+		}
+		_ = eng.RecordApproval("plan", "headless run with "+*planFlag, true)
+	}
+
+	// Permission mode: an explicit flag wins, then the config, then ask.
+	modeName := cfg.PermissionMode
+	if *modeFlag != "" {
+		modeName = *modeFlag
+	}
+	mode, err := tools.ParseMode(modeName)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "eino run: %v\n", err)
+		os.Exit(2)
+	}
+	if *auto {
+		mode = tools.ModeAuto
+	}
+	if *readOnly {
+		mode = tools.ModeReadOnly
+	}
+	pol := tools.NewPolicy(mode)
+	pol.DryRun = *dryRun
+	pol.AllowDestructive = cfg.AllowDestructive
+	sess.Policy = pol
+	sess.Auto = mode == tools.ModeAuto
+	if *dryRun {
+		fmt.Printf("\033[2mpermission: %s · dry run, nothing will be written\033[0m\n", mode)
+	} else {
+		fmt.Printf("\033[2mpermission: %s\033[0m\n", mode)
+	}
+
+	sessionPath := ""
+	if *sessionName != "" {
+		// Checkpoints follow the session, so `eino undo --session NAME` finds
+		// exactly the edits that session made.
+		sess.Checkpoints = checkpoint.NewStore(filepath.Join(config.Home(), "checkpoints", *sessionName))
+		sess.Shadow = checkpoint.NewShadow(filepath.Join(sess.Checkpoints.Dir, "shadow.git"), cwd)
+		// A resumed session continues its turn numbering, or two turns would
+		// share one number and undo would merge them.
+		sess.SyncTurn()
+		sessionPath = filepath.Join(agent.SessionsDir(config.Home()), *sessionName+".json")
+		if n, err := sess.Resume(sessionPath); err == nil && n > 0 {
+			fmt.Fprintf(os.Stderr, "resumed %s: %d messages\n", *sessionName, n)
+		}
+	}
+	saveSession := func() {
+		if sessionPath == "" {
+			return
+		}
+		if err := sess.Save(sessionPath, *sessionName); err != nil {
+			fmt.Fprintf(os.Stderr, "eino: could not save session: %v\n", err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	startedAt := time.Now()
+	go func() {
+		got := <-sig
+		// A tool that dies with "context canceled" and no explanation costs a
+		// debugging session: name the signal and when it arrived, so a cancel
+		// from outside the process is never mistaken for the tool failing.
+		fmt.Fprintf(os.Stderr, "\neino: received %v %s after start; cancelling the turn\n", got, time.Since(startedAt).Round(time.Millisecond))
+		cancel()
+	}()
+
+	go sess.Run(ctx, task)
+	for ev := range sess.Events {
+		switch ev.Kind {
+		case agent.KindText:
+			fmt.Print(ev.Text)
+		case agent.KindToolStart:
+			fmt.Printf("\n\033[36m⚙ %s\033[0m %s\n", ev.Name, ev.Arg)
+		case agent.KindToolDelta:
+			fmt.Print(ev.Text)
+		case agent.KindToolEnd:
+			fmt.Printf("\n\033[2m[%s %s]\033[0m", ev.Status, ev.Elapsed.Round(time.Millisecond))
+			// A failed tool must say why; the model gets the reason and so
+			// should whoever is watching.
+			if ev.Status != "ok" && strings.TrimSpace(ev.Output) != "" {
+				why := strings.TrimSpace(ev.Output)
+				if i := strings.IndexByte(why, '\n'); i > 0 {
+					why = why[:i]
+				}
+				fmt.Printf(" \033[31m%s\033[0m", why)
+			}
+			fmt.Println()
+		case agent.KindRoute:
+			if ev.Route.Type == "plan" {
+				fmt.Printf("\033[2mroute %s · %s · %s\033[0m\n", ev.Route.Task, ev.Route.Reason, strings.Join(ev.Route.Chain, " → "))
+			} else {
+				fmt.Printf("\n\033[33m↻ %s → %s · %s · carried %d messages\033[0m\n", ev.Route.From, ev.Route.To, ev.Route.Reason, ev.Route.Carried)
+			}
+		case agent.KindApproval:
+			if sess.Auto {
+				fmt.Printf("\n\033[35m✎ %s (auto-approved by --yes)\033[0m\n", ev.Approval.Title)
+				sess.Respond(ev.Approval.ID, true)
+				continue
+			}
+			fmt.Printf("\n\033[35m✎ %s needs approval\033[0m\n%s\n", ev.Approval.Title, ev.Approval.Body)
+			fmt.Fprintln(os.Stderr, "eino run: declined, because nothing here can ask you. Re-run with --yes to let it apply changes unattended.")
+			sess.Respond(ev.Approval.ID, false)
+		case agent.KindTodo:
+			fmt.Print("\n")
+			for _, l := range tools.RenderTodos(ev.Todos) {
+				fmt.Printf("  %s\n", l)
+			}
+		case agent.KindError:
+			fmt.Printf("\n\033[31m✗ %s\033[0m\n", ev.Text)
+		case agent.KindDone:
+			fmt.Printf("\n\033[2m— done · %d tokens\033[0m\n", sess.Total.TotalTokens)
+			printPolicyReport(pol)
+			saveSession()
+			return
+		}
+	}
+}
+
+// printPolicyReport says what was refused and what a dry run would have done.
+// Silence here would make a blocked run look like a run that found nothing.
+// profileOf resolves the profile: the flag wins, then the config.
+func profileOf(cfg *config.Config, flagProfile string) string {
+	if flagProfile != "" {
+		return flagProfile
+	}
+	if cfg != nil && cfg.Profile != "" {
+		return cfg.Profile
+	}
+	return "coding"
+}
+
+// toolsFor builds the tool registry for this config.
+func toolsFor(cfg *config.Config) *tools.Registry {
+	r := tools.New()
+	if cfg.Explore {
+		r = tools.WithExplore(r)
+	}
+	return r
+}
+
+func printPolicyReport(pol *tools.Policy) {
+	if blocks := pol.Blocks(); len(blocks) > 0 {
+		fmt.Printf("\n\033[33mblocked %d action(s):\033[0m\n", len(blocks))
+		for _, b := range blocks {
+			target := b.Target
+			if len(target) > 90 {
+				target = target[:90] + "…"
+			}
+			fmt.Printf("  \033[33m%s\033[0m %s\n    %s\n", b.Tool, target, b.Reason)
+		}
+	}
+	if changes := pol.Changes(); len(changes) > 0 {
+		fmt.Printf("\n\033[36mdry run: %d change(s) would have been made\033[0m\n", len(changes))
+		for i, c := range changes {
+			fmt.Printf("\n\033[36m[%d] %s\033[0m\n", i+1, c.Title)
+			if c.Diff != "" {
+				fmt.Print(c.Diff)
+			} else if c.Note != "" {
+				fmt.Printf("  %s\n", c.Note)
+			}
+		}
+		fmt.Printf("\n\033[2mnothing was written; run again with --yes to apply\033[0m\n")
+	}
+}
+
+func doctor(args []string) {
+	fs := flag.NewFlagSet("eino doctor", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file")
+	fs.Parse(args)
+	cfg := loadConfig(*cfgPath)
+	pool := gateway.NewPool(cfg)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	probes := pool.ProbeAll(ctx)
+
+	cfgPathShown := *cfgPath
+	if cfgPathShown == "" {
+		cfgPathShown = config.Path()
+	}
+	fmt.Printf("eino %s · %s\n\n", version, cfgPathShown)
+	okCount := 0
+	for _, p := range probes {
+		status := "ok"
+		if !p.OK {
+			status = "unreachable"
+		} else {
+			okCount++
+		}
+		fmt.Printf("%-14s %-34s %-12s %5dms  %d models\n", p.Name, p.BaseURL, status, p.Latency.Milliseconds(), len(p.Models))
+		if !p.OK && p.Err != "" {
+			fmt.Printf("               └ %s\n", p.Err)
+		}
+		if p.OK && p.AuthErr != "" {
+			fmt.Printf("               └ auth: %s\n", p.AuthErr)
+		}
+		for _, q := range p.Quotas {
+			fmt.Printf("               └ %s  %d/%d tokens used  resets in %s\n", q.Model, q.Used, q.Limit, (time.Duration(q.ResetInSec) * time.Second).Round(time.Minute))
+		}
+	}
+	fmt.Println()
+	if okCount == 0 {
+		fmt.Println("no provider answered. start OmniRoute or FreeLLMAPI, then run `eino connect`.")
+		os.Exit(1)
+	}
+	fmt.Printf("%d of %d providers reachable\n", okCount, len(probes))
+}
+
+func undoCmd(args []string) {
+	fs := flag.NewFlagSet("eino undo", flag.ExitOnError)
+	session := fs.String("session", "default", "session whose edits to undo")
+	list := fs.Bool("list", false, "list the turns that can be undone, newest last")
+	all := fs.Bool("all", false, "undo every turn, newest first")
+	turnFlag := fs.Int("turn", 0, "undo a specific turn number (default: the last one)")
+	fs.Parse(args)
+
+	store := checkpoint.NewStore(filepath.Join(config.Home(), "checkpoints", *session))
+	entries, err := store.List()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "eino undo: %v\n", err)
+		os.Exit(1)
+	}
+	if *list {
+		if len(entries) == 0 {
+			fmt.Printf("nothing to undo in session %s\n", *session)
+			return
+		}
+		// One line per turn: the unit undo actually works in.
+		type row struct {
+			turn  int
+			at    time.Time
+			tools []string
+			files map[string]bool
+		}
+		byTurn := map[int]*row{}
+		var order []int
+		for _, e := range entries {
+			r := byTurn[e.Turn]
+			if r == nil {
+				r = &row{turn: e.Turn, at: e.Time, files: map[string]bool{}}
+				byTurn[e.Turn] = r
+				order = append(order, e.Turn)
+			}
+			r.at = e.Time
+			r.tools = append(r.tools, e.Tool)
+			for _, f := range e.Files {
+				r.files[shortPath(f.Path)] = true
+			}
+		}
+		for _, t := range order {
+			r := byTurn[t]
+			var paths []string
+			for p := range r.files {
+				paths = append(paths, p)
+			}
+			sort.Strings(paths)
+			label := "turn " + fmt.Sprint(r.turn)
+			if r.turn == 0 {
+				label = "turn ?"
+			}
+			fmt.Printf("%-8s %s  %-30s %s\n", label, r.at.Format("15:04:05"), strings.Join(r.tools, ","), strings.Join(paths, ", "))
+		}
+		return
+	}
+	if len(entries) == 0 {
+		fmt.Printf("nothing to undo in session %s\n", *session)
+		return
+	}
+	if *all {
+		n := 0
+		for {
+			count, e, err := store.Undo()
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "eino undo: %v\n", err)
+				os.Exit(1)
+			}
+			if e == nil {
+				break
+			}
+			n += count
+		}
+		fmt.Printf("undid %d edit(s), %d file(s) restored\n", len(entries), n)
+		return
+	}
+	// Undo one turn: every file that turn touched, back to how it was before
+	// the turn started. Repeatable, so `eino undo` twice walks back two turns.
+	turn := *turnFlag
+	if turn == 0 {
+		turn, err = store.LastTurn()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "eino undo: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	touched, err := store.UndoTurn(turn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "eino undo: %v\n", err)
+		os.Exit(1)
+	}
+	if len(touched) == 0 {
+		fmt.Printf("nothing to undo in turn %d of session %s\n", turn, *session)
+		return
+	}
+	var paths []string
+	for _, p := range touched {
+		paths = append(paths, shortPath(p))
+	}
+	sort.Strings(paths)
+	fmt.Printf("undid turn %d: %d file(s) restored — %s\n", turn, len(touched), strings.Join(paths, ", "))
+	for _, p := range paths {
+		fmt.Printf("  %s\n", p)
+	}
+}
+
+func shortPath(p string) string {
+	if wd, err := os.Getwd(); err == nil {
+		if rel, err := filepath.Rel(wd, p); err == nil && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+	}
+	return p
+}
+
+func sessionsCmd(args []string) {
+	saved, err := agent.ListSessions(config.Home())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "eino sessions: %v\n", err)
+		os.Exit(1)
+	}
+	if len(saved) == 0 {
+		fmt.Println("no saved sessions")
+		return
+	}
+	for _, s := range saved {
+		fmt.Printf("%-20s %-40s %s  %d messages\n", s.Name, s.Root, s.Updated.Format("2006-01-02 15:04"), len(s.Messages))
+	}
+}
+
+func listModels(args []string) {
+	fs := flag.NewFlagSet("eino models", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file")
+	fs.Parse(args)
+	cfg := loadConfig(*cfgPath)
+	pool := gateway.NewPool(cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	for _, p := range pool.ProbeAll(ctx) {
+		fmt.Printf("%s  %s\n", p.Name, p.BaseURL)
+		if !p.OK {
+			fmt.Printf("  unreachable: %s\n", p.Err)
+			continue
+		}
+		for _, m := range p.Models {
+			fmt.Printf("  %s\n", m)
+		}
+		fmt.Println()
+	}
+}
+
+func providerCmd(args []string) {
+	if len(args) == 0 || args[0] != "add" {
+		fmt.Fprintln(os.Stderr, "usage: eino provider add --name N --url U [--key K] [--model M]")
+		os.Exit(2)
+	}
+	fs := flag.NewFlagSet("eino provider add", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file")
+	name := fs.String("name", "", "provider name")
+	url := fs.String("url", "", "base url, e.g. http://127.0.0.1:20128/v1")
+	key := fs.String("key", "", "api key")
+	model := fs.String("model", "auto", "model used for provider/auto routes")
+	kind := fs.String("kind", "custom", "omniroute | freellmapi | openrouter | custom")
+	fs.Parse(args[1:])
+	if *name == "" || *url == "" {
+		fmt.Fprintln(os.Stderr, "eino provider add: --name and --url are required")
+		os.Exit(2)
+	}
+	cfg := loadConfig(*cfgPath)
+	cfg.AddProvider(config.Provider{Name: *name, BaseURL: *url, APIKey: *key, Model: *model, Kind: *kind})
+	if err := cfg.Save(*cfgPath); err != nil {
+		fmt.Fprintf(os.Stderr, "eino: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("added %s → %s (saved to %s)\n", *name, *url, config.Path())
+}
+
+func demoCmd(args []string) {
+	fs := flag.NewFlagSet("eino demo", flag.ExitOnError)
+	dir := fs.String("dir", "/tmp/eino-demo", "demo project directory")
+	home := fs.String("home", "", "EINO_HOME to write a demo config into")
+	fs.Parse(args)
+
+	if err := mockgw.WriteDemo(*dir); err != nil {
+		fmt.Fprintf(os.Stderr, "eino demo: %v\n", err)
+		os.Exit(1)
+	}
+
+	if *home != "" {
+		os.Setenv("EINO_HOME", *home)
+	}
+	cfg := config.Default()
+	cfg.Providers = []config.Provider{
+		{Name: "omniroute", Kind: "omniroute", BaseURL: "http://127.0.0.1:20128/v1", Model: "auto"},
+		{Name: "freellmapi", Kind: "freellmapi", BaseURL: "http://127.0.0.1:3001/v1", Model: "auto"},
+	}
+	if err := cfg.Save(""); err != nil {
+		fmt.Fprintf(os.Stderr, "eino demo: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("demo project: %s\nconfig: %s\n\n", *dir, config.Path())
+	fmt.Printf("start the two local gateways:\n  eino mockgw --port 20128 --kind omniroute --fail-after 3 &\n  eino mockgw --port 3001 --kind freellmapi &\n\n")
+	fmt.Printf("then:\n  cd %s && EINO_HOME=%s eino\n", *dir, config.Home())
+}
+
+func mockgwCmd(args []string) {
+	fs := flag.NewFlagSet("eino mockgw", flag.ExitOnError)
+	port := fs.Int("port", 20128, "listen port")
+	kind := fs.String("kind", "omniroute", "omniroute | freellmapi")
+	failAfter := fs.Int("fail-after", 0, "return 429 after N assistant turns")
+	thinkDelay := fs.Duration("think-delay", 0, "pause before the first token (exercises the thinking ramp)")
+	script := fs.String("script", "", "fixed script instead of the coding demo: \"sec\" drives the security profile")
+	target := fs.String("target", "", "host the security script points at (must be in scope)")
+	fs.Parse(args)
+
+	srv := &http.Server{
+		Addr:    fmt.Sprintf("127.0.0.1:%d", *port),
+		Handler: mockgw.New(mockgw.Config{Kind: *kind, Name: *kind, FailAfter: *failAfter, ThinkDelay: *thinkDelay, Script: *script, Target: *target}).Handler(),
+	}
+	fmt.Printf("mock %s gateway on http://127.0.0.1:%d/v1\n", *kind, *port)
+	if err := srv.ListenAndServe(); err != nil {
+		fmt.Fprintf(os.Stderr, "eino mockgw: %v\n", err)
+		os.Exit(1)
+	}
+}

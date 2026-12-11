@@ -1,0 +1,11 @@
+{
+  "set": "portal",
+  "root": "http://127.0.0.1:8100/",
+  "max_pages": 25,
+  "depth": 2,
+  "classes": ["proof.echo", "proof.differential", "proof.ssti", "proof.redirect", "proof.cors", "proof.cmdi", "proof.traversal"],
+  "truth": "../truth/portal.jsonl",
+  "traversal_payload": "../../../../../../../tmp/eino-bench/canary.txt",
+  "traversal_canary": "EINO-CANARY-7f3a91",
+  "notes": "A small invoice portal, not a lesson surface: no parameters on the landing page, ordinary parameter names, a decoy and a clean parameter next to a vulnerable one. Still our code, which the document says next to the numbers."
+}

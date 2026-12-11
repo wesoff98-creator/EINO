@@ -1,0 +1,11 @@
+{
+  "set": "webgoat-lite",
+  "root": "http://127.0.0.1:8099/",
+  "max_pages": 25,
+  "depth": 2,
+  "classes": ["proof.echo", "proof.differential", "proof.ssti", "proof.redirect", "proof.cors", "proof.cmdi", "proof.traversal"],
+  "truth": "../truth/webgoat-lite.jsonl",
+  "traversal_payload": "../../../../../../../tmp/eino-bench/canary.txt",
+  "traversal_canary": "EINO-CANARY-7f3a91",
+  "notes": "The WebGoat lesson surface, reimplemented locally under the lesson ids: no JVM and no Docker on this box. The lesson id and the parameter name are WebGoat's; the code that serves them is ours."
+}

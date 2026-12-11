@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///home/sandbox/.eino/nmap-build/share/nmap/nmap.xsl" type="text/xsl"?>
+<!-- Nmap 7.95 scan initiated Fri Dec 11 14:45:52 2026 as: nmap -sV -Pn -p 5000 -oX internal/sec/testdata/nmap-vampi.xml 127.0.0.1 -->
+<nmaprun scanner="nmap" args="nmap -sV -Pn -p 5000 -oX internal/sec/testdata/nmap-vampi.xml 127.0.0.1" start="1796993152" startstr="Fri Dec 11 14:45:52 2026" version="7.95" xmloutputversion="1.05">
+<scaninfo type="connect" protocol="tcp" numservices="1" services="5000"/>
+<verbose level="0"/>
+<debugging level="0"/>
+<host starttime="1796993152" endtime="1796993158"><status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="127.0.0.1" addrtype="ipv4"/>
+<hostnames>
+<hostname name="localhost" type="PTR"/>
+</hostnames>
+<ports><port protocol="tcp" portid="5000"><state state="open" reason="syn-ack" reason_ttl="0"/><service name="http" product="Werkzeug httpd" version="2.2.3" extrainfo="Python 3.10.12" method="probed" conf="10"><cpe>cpe:/a:python:python:3.10.12</cpe></service></port>
+</ports>
+<times srtt="87" rttvar="5000" to="100000"/>
+</host>
+<runstats><finished time="1796993158" timestr="Fri Dec 11 14:45:58 2026" summary="Nmap done at Fri Dec 11 14:45:58 2026; 1 IP address (1 host up) scanned in 6.28 seconds" elapsed="6.28" exit="success"/><hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>

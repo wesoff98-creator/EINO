@@ -1,0 +1,21 @@
+# Binaries are built, not committed.
+/eino
+eino-linux-*
+eino-sec-*
+*.exe
+# Bench targets are local test fixtures with deliberate bugs; the comparison
+# brings its own target.
+bench/targets/
+# Anything with a live credential in it.
+bench/targets/juice-shop/account.local.json
+bench/targets/juice-shop/session.local.txt
+bench/targets/juice-shop/session2.local.txt
+*.local.json
+*.local.txt
+# Captured frames and run output.
+*.raw
+*.png
+*.tar.gz
+# Engagement state never leaves the box it was written on.
+/.eino/
+*.key
