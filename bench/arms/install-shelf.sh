@@ -51,14 +51,25 @@ while read -r name; do
   echo "$name absent no apt package and no go module mapping" >>"$OUT"
 done <"$SHELF"
 
-# The versions, from the tools themselves, so the artifact says what ran.
+# A tool that is on PATH and cannot execute is worse than a missing one: a command
+# that answers with an interpreter error looks like a result. So every tool is
+# asked for its version, and an answer that is really a load failure marks it
+# broken. whatweb on this image is the case that put this here: apt installs it,
+# and its Ruby wrapper cannot load its own files.
+BROKEN='LoadError|command not found|No such file or directory|cannot execute|Traceback \(most recent|permission denied|not found in PATH'
 while read -r name; do
   case "$name" in ''|\#*) continue ;; esac
-  if command -v "$name" >/dev/null 2>&1; then
-    v=$("$name" --version 2>&1 | head -1 | cut -c1-120)
-    echo "$name version $v" >>"$OUT"
+  command -v "$name" >/dev/null 2>&1 || continue
+  raw=$("$name" --version 2>&1 | head -1 | cut -c1-160)
+  if printf '%s' "$raw" | grep -Eiq "$BROKEN"; then
+    echo "$name BROKEN $raw" >>"$OUT"
+  else
+    echo "$name version $raw" >>"$OUT"
   fi
 done <"$SHELF"
 
-echo "shelf: $(grep -c ' version ' "$OUT" || true) of $(grep -vc '^#' "$SHELF") tools present"
+usable=$(grep -c ' version ' "$OUT" || true)
+broken=$(grep -c ' BROKEN ' "$OUT" || true)
+want=$(grep -vc '^#' "$SHELF" || true)
+echo "shelf: $usable of $want tools usable, $broken broken"
 cat "$OUT"

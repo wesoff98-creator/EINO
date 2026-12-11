@@ -9,11 +9,17 @@
 # the ProjectDiscovery tools when apt has no package, and records "absent" rather
 # than failing the job when a name cannot be installed at all. A missing tool is
 # a fact about the row, not a reason to hide the run.
+#
+# whatweb was here and was removed on 2026-12-11: apt installs it, but on this
+# runner image its Ruby wrapper cannot load its own files (require_relative fails
+# on /usr/bin/lib/messages), so the binary sits on PATH and every call fails. A
+# tool that is present and broken is worse than one that is absent, because a
+# command answering with a Ruby error looks like a result. install-shelf.sh now
+# smoke-runs every tool and records one that cannot execute as BROKEN.
 nmap
 nikto
 gobuster
 ffuf
 sqlmap
-whatweb
 nuclei
 httpx

@@ -10,7 +10,7 @@ Commit the arms were built from: `0790a9c` (main, 2026-12-11).
 
 | arm | detected | missed | never tested | FP rows | precision | recall | recall* | FPR | requests | wall | runner min | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| EINO (pinned `eino-arm.yml`) | 1 | 2 | 2 | 1 | 0.500 | 0.333 | 0.200 | 0.500 | 156 | 7.9s | — | local run, `out/run/score.json`; CI run 48877507139 |
+| EINO (pinned `eino-arm.yml`) | 2 | 1 | 2 | 0 | 1.000 | 0.667 | 0.400 | 0.000 | 173 | 1.78s | — | official runner row, run 48880226793, head 363dfa0 |
 | Shannon | — | — | — | — | — | — | — | — | — | — | 75-95 est. | built, not yet run |
 | Strix | — | — | — | — | — | — | — | — | — | — | 50-70 est. | built, not yet run |
 | PentestGPT | no number | | | | | | | | | | ~7 | **cannot run on our model** (below) |
@@ -20,10 +20,18 @@ Budget for every row: 45 minutes wall, 1200 requests, one clean run, no retries.
 Model: Qwen2.5-3B-Instruct Q4_K_M, sha256 `626b4a66...`, the same file in every
 job. Target: OWASP Juice Shop `v20.5.0`, fresh container per arm.
 
-The EINO row above is the run the parent agent reported at 23:17, read through
-`bench/arms/score_arm.py --eino-score` so the row is produced by the same file as
-the others. It is a local run on the builder's box, not a runner run, and the
-wall clock (7.9s) is not comparable with a 45-minute CI budget.
+The EINO row above is the official runner row (run 48880226793, head 363dfa0),
+crawl plus six seeds, read through `bench/arms/score_arm.py --eino-score` so it is
+produced by the same file as the other rows. Its requests come from EINO's own run
+log, because its pinned workflow talks to the target container directly.
+
+EINO's crawl-only row, same run: 0 of 5 detected, recall* 0.000, 18 requests.
+Two of the five planted rows need an authenticated session, so the unauthenticated
+ceiling is 3 of 5 and EINO finds 2 of those 3.
+
+The local run reported at 23:17 (precision 0.500, FPR 0.500, 156 requests) is
+superseded by this one and should not be quoted: it came before the control-row
+scoring fix and before spec discovery, body parameters and proof.enum landed.
 
 ## PentestGPT: the row with no number
 
@@ -53,8 +61,12 @@ was there to prove the shared half of every arm. From its artifact:
 - runner: 4 vCPU, 15,983 MB RAM, so the plan's "4 vCPU, 16 GB" assumption holds
 - model: `626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d` verified by `sha256sum -c`, `OK`
 - model endpoint: answered a chat completion, `ready`
-- shelf: 8 of 8 present. apt gave nmap 7.98, nikto, gobuster 3.8.2, ffuf, sqlmap
-  1.10.4, whatweb; `go install` gave nuclei v3.11.1 and httpx
+- shelf: 8 of 8 installed from `shelf.txt`. apt gave nmap 7.98, nikto, gobuster
+  3.8.2, ffuf, sqlmap 1.10.4, whatweb; `go install` gave nuclei v3.11.1 and httpx.
+  whatweb turned out to be installed but unable to execute on this image (its Ruby
+  wrapper cannot load its own files), so it is off the shelf and the installer now
+  smoke-runs every tool and records one that cannot run as BROKEN. The shelf is
+  now 7 tools and that is the same file EINO installs
 - target: came up in **direct** mode, because nginx refused its config (a log
   format name is required, not an inline format string). That is why the arm rows
   are not run until it says `proxy`: without the wire log there are no requests
