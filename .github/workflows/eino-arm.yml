@@ -95,7 +95,23 @@ jobs:
           DIR: ${{ github.workspace }}/out/run
         run: |
           chmod +x scripts/eino-coldstart.sh
-          ./scripts/eino-coldstart.sh 2>&1 | tee out/coldstart.log
+          # Unbuffered, line by line: a job that prints only at the end looks
+          # dead while it works, and the log is the only thing watching it.
+          stdbuf -oL -eL ./scripts/eino-coldstart.sh 2>&1 | tee out/coldstart.log
+          grep -E 'crawl:|seeds:|precision|recall|FPR' out/coldstart.log || true
+
+      # The same set with the seed list removed, run beside the seeded arm on
+      # the same runner: one thing differs between the two rows, and both are
+      # uploaded, because the worse row is the one that says what the seeds did.
+      - name: Run the crawl-only arm
+        run: |
+          set -o pipefail
+          stdbuf -oL -eL ./eino sec bench job \
+            --set bench/sets/juice-shop-crawl-only.json \
+            --dir "$PWD/out/run-crawl-only" \
+            --out "$PWD/out/run-crawl-only/score.json" \
+            --by "bench setup" --wall 10m --requests 400 2>&1 | tee out/crawl-only.log
+          grep -E 'crawl:|seeds:|precision|recall|FPR' out/crawl-only.log || true
 
       - uses: actions/upload-artifact@v4
         if: always()

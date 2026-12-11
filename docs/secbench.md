@@ -1384,3 +1384,60 @@ says the class never ran rather than calling it a miss.
 
 Both arms ran on the 0.5B and are labelled as the 0.5B. The 3B row for this set
 is unchanged and still stands on its own run.
+
+## The seed pair: crawl-only against crawl plus seeds, and the false positive rate that had no rows
+
+A crawl cannot walk Juice Shop. The application is an SPA: the root answers 200, every
+link it ships is a client-side route, and the crawl found one page with no input on it.
+The first Actions run measured exactly that, and the number was 0 found, 0 missed, 7
+never tested, 5 requests, 0.1 s. That is a true number about a crawl, not about the tool.
+
+The fix is the one a pentester uses: start from URLs you already have. A proxy log, an API
+spec, a route table. The set now carries a seed list, and each seed goes through the same
+scope guard as a crawled link, is fetched once, and its requests are counted with the
+crawl's. A seed the guard refuses stays in the refusal list.
+
+The seeds come from the application's own route table, not from the truth file: every GET
+route whose handler reads a query parameter (`routes/search.ts:21`, `routes/redirect.ts:14`,
+`routes/securityQuestion.ts:13`, `routes/changePassword.ts:14-17`,
+`routes/repeatNotification.ts:11`, `routes/currentUser.ts:54`), picked by shape, not by
+whether it is vulnerable. A truth row whose URL matches a seed is marked `seeded` in the
+score, so "found it" is never read as "crawled to it".
+
+### A correction this measurement forced: the control rows were counted as positives
+
+The truth file has five planted rows and two control rows, pages and parameters known to be
+clean. `Positive()` was "this row names a class", and the control rows name the class that
+must not fire there, so both controls were scored as positives. The consequences were
+silent and both flattered the tool: the denominator of the false positive rate was zero, so
+FPR printed 0.000 over no rows at all, and a finding raised on a control row was counted as
+a detection.
+
+`TruthRow` now carries `control: true`, and a control row is scored as a clean row even when
+it names a class. The pair below is the first honest measurement of FPR on this target, and
+it is worse than the one it replaces. It stays.
+
+### The pair, same set, same target, same build, one thing different
+
+| arm | detected | missed | never tested | seeded rows | precision | recall | recall* | FPR | requests | wall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| crawl only | 0 | 0 | 5 | 0 | n/a | n/a | 0.000 | 0.000 (0/2 clean rows raised) | 5 | 0.38 s |
+| crawl + 6 seeds | 1 | 2 | 2 | 5 | 0.500 (1/2) | 0.333 (1/3) | 0.200 (1/5) | 0.500 (1/2 clean rows raised) | 156 | 7.88 s |
+
+Measured 2026-12-11 23:14 EET on 127.0.0.1:3000 (Juice Shop v20.5.0), build from the tree at
+that minute, `sec bench job --wall 10m --requests 400`, scripted planner.
+
+What the pair says, in plain terms:
+
+- Handing the tool the URL it needs is worth more than any amount of crawling this target.
+  One of five planted rows was found with the seeds and none without.
+- The same seeds let a wrong answer through: `proof.redirect` raised a finding on
+  `/rest/products/search?q=apple`, a page that redirects on purpose and is clean for that
+  class. That is a false positive on a control row, and it is the first one this arena has
+  ever reported, because before this correction there was no row for it to be counted on.
+- Two rows were never tested even with their pages seeded: `jc-basket-bola` and
+  `jc-stored-xss-feedback` both need an authenticated session, and the set's account files
+  are not in the tree. That is a named gap, not a miss.
+
+The crawl-only row stays in the table and in the artifact. A number that moved keeps the row
+it moved from.

@@ -1,0 +1,18 @@
+{
+  "set": "juice-shop",
+  "root": "http://127.0.0.1:3000/",
+  "max_pages": 25,
+  "depth": 2,
+  "classes": [
+    "proof.echo",
+    "proof.differential",
+    "proof.redirect",
+    "proof.cors",
+    "proof.headers",
+    "proof.ssti",
+    "proof.traversal"
+  ],
+  "truth": "../truth/juice-shop.jsonl",
+  "notes": "The crawl-only arm: the same set as bench/sets/juice-shop.json with the seed list removed, so the pair differs in one thing only. Kept in the tree because a number that moved has to keep the row it moved from.",
+  "name": "juice-shop-crawl-only"
+}

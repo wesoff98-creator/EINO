@@ -153,12 +153,6 @@ func secBenchRun(args []string) {
 	if cerr != nil {
 		die(1, "eino sec bench run: crawl: "+cerr.Error())
 	}
-	if err := eng.RecordCrawl(t, res); err != nil {
-		die(1, "eino sec bench run: "+err.Error())
-	}
-	if _, err := eng.RecordCrawlRequests(res); err != nil {
-		die(1, "eino sec bench run: "+err.Error())
-	}
 	// A root that does not answer is not a measurement of anything: scoring it
 	// would report every row unreachable and call that a result.
 	if res.PagesRead() == 0 {
@@ -166,6 +160,57 @@ func secBenchRun(args []string) {
 	}
 	fmt.Printf("crawl: %d page(s) read, %d with input, %d refused, %d not reached by the budget\n",
 		res.PagesRead(), pagesWithInput(res), len(res.Refused), res.Skipped)
+
+	// Seeds are pages the operator hands the run, the way a pentester starts
+	// from a proxy log or an API spec. Each one goes through the same scope
+	// guard as a crawled link, is fetched once (MaxDepth 0), and its requests
+	// are counted with the crawl's. A seed that the guard refuses stays in the
+	// refusal list: being told a URL is not a grant.
+	if len(set.Seeds) > 0 {
+		seedRes := res
+		seedRes.Pages = nil
+		seedRes.Params = nil
+		seeded := 0
+		for _, raw := range set.Seeds {
+			if _, err := eng.Guard.CheckURL(raw); err != nil {
+				seedRes.Refused = append(seedRes.Refused, sec.CrawlRefusal{URL: raw, Reason: err.Error()})
+				continue
+			}
+			one, serr := sec.Crawl(ctx, sec.HTTPGet{Timeout: time.Duration(f.timeout) * time.Second}, raw, sec.CrawlOpts{
+				MaxPages: 1, MaxDepth: 0,
+				Allow: func(u string) error { _, err := eng.Guard.CheckURL(u); return err },
+			})
+			if serr != nil {
+				fmt.Printf("seed: %s failed: %s\n", raw, serr)
+				continue
+			}
+			seen := map[string]bool{}
+			for _, p := range res.Pages {
+				seen[sec.BenchURLKey(p.URL)] = true
+			}
+			for _, p := range one.Pages {
+				if !seen[sec.BenchURLKey(p.URL)] {
+					seedRes.Pages = append(seedRes.Pages, p)
+					seeded++
+				}
+			}
+			seedRes.Params = append(seedRes.Params, one.Params...)
+			seedRes.Requests += one.Requests
+			seedRes.Skipped += one.Skipped
+			seedRes.Refused = append(seedRes.Refused, one.Refused...)
+		}
+		seedRes.Seed = res.Seed
+		res = seedRes
+		fmt.Printf("seeds: %d given, %d page(s) added, %d request(s)\n", len(set.Seeds), seeded, res.Requests)
+	}
+	// Recorded after the seeds merge, so the audit log and the score request
+	// count cover every request this run actually sent.
+	if err := eng.RecordCrawl(t, res); err != nil {
+		die(1, "eino sec bench run: "+err.Error())
+	}
+	if _, err := eng.RecordCrawlRequests(res); err != nil {
+		die(1, "eino sec bench run: "+err.Error())
+	}
 
 	proved, confirmed, err := benchDrive(ctx, eng, set, res, f.timeout, os.Stdout)
 	if err != nil {
@@ -244,10 +289,17 @@ func benchDrive(ctx context.Context, eng *sec.Eng, set sec.BenchSet, res sec.Cra
 	// bare path are one page. Proving it twice would spend requests on the same
 	// question and count the same answer twice.
 	seen := map[string]bool{}
+	live := 0
 	for _, page := range res.Pages {
 		if page.Err != "" {
 			continue
 		}
+		live++
+		// One line per page and one per attempt, printed as it happens: a run
+		// that prints only at the end looks dead while it works, on a CI log and
+		// on a terminal alike. Nothing here is a secret; the URL is in scope and
+		// the class names are the tool's own.
+		fmt.Fprintf(out, "page %d/%d %s (%d param(s))\n", live, res.PagesRead(), page.URL, len(page.Params))
 		for _, class := range set.Classes {
 			if !sec.NeedsParam(class) {
 				// A class that asks the page one question, not the parameter.
@@ -263,7 +315,9 @@ func benchDrive(ctx context.Context, eng *sec.Eng, set sec.BenchSet, res sec.Cra
 				proved++
 				if ok {
 					confirmed++
-					fmt.Fprintf(out, "  %s %s confirmed\n", class, page.URL)
+					fmt.Fprintf(out, "  %-22s %-12s %s -> confirmed\n", class, "-", page.URL)
+				} else {
+					fmt.Fprintf(out, "  %-22s %-12s %s -> nothing\n", class, "-", page.URL)
 				}
 				continue
 			}
@@ -280,7 +334,9 @@ func benchDrive(ctx context.Context, eng *sec.Eng, set sec.BenchSet, res sec.Cra
 				proved++
 				if ok {
 					confirmed++
-					fmt.Fprintf(out, "  %s on %s (%s) confirmed\n", class, page.URL, p.Name)
+					fmt.Fprintf(out, "  %-22s %-12s %s -> confirmed\n", class, p.Name, page.URL)
+				} else {
+					fmt.Fprintf(out, "  %-22s %-12s %s -> nothing\n", class, p.Name, page.URL)
 				}
 			}
 		}

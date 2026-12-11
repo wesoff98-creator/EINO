@@ -35,9 +35,12 @@ import (
 // bug, the class that should catch it, and the lesson it mirrors when it comes
 // from a lesson surface. Class is empty on a clean row.
 type TruthRow struct {
-	ID     string `json:"id"`
-	Set    string `json:"set"`
-	Lesson string `json:"lesson,omitempty"`
+	// Control marks a row that is known clean. It is scored as a clean row even
+	// when it names the class that must not fire there.
+	Control bool   `json:"control,omitempty"`
+	ID      string `json:"id"`
+	Set     string `json:"set"`
+	Lesson  string `json:"lesson,omitempty"`
 	// Vuln is what the row is, in one line, for the report's own readers.
 	Vuln string `json:"vuln"`
 	// Class is the proof class that should catch this. Empty means the page is
@@ -50,7 +53,12 @@ type TruthRow struct {
 }
 
 // Positive says whether this row is something to find.
-func (r TruthRow) Positive() bool { return strings.TrimSpace(r.Class) != "" }
+// Positive says this row is a planted bug. Control says it is the opposite: a
+// page and parameter known to be clean, whose only job is to catch a tool that
+// reports everything. A row is one or the other, never both: a control row that
+// also carried a class was counted as a positive, which left the false positive
+// rate with no rows to be a rate over.
+func (r TruthRow) Positive() bool { return strings.TrimSpace(r.Class) != "" && !r.Control }
 
 // BenchSet is the file that says what to run: where the set starts, how far the
 // crawl may go, which classes to try, and where the ground truth lives.
@@ -67,6 +75,11 @@ type BenchSet struct {
 	// parameter it finds and only the vulnerable one answers with the token.
 	TraversalPayload string `json:"traversal_payload,omitempty"`
 	TraversalCanary  string `json:"traversal_canary,omitempty"`
+	// Seeds are pages to start from, in addition to the crawl. A target whose
+	// links only exist in JavaScript cannot be walked, but a pentester with a
+	// proxy log, an API spec or a URL list starts from URLs. Each seed is
+	// checked against the scope like any other URL and each request is counted.
+	Seeds []string `json:"seeds,omitempty"`
 	// Notes is for the reader: what this set is, and what it is not.
 	Notes string `json:"notes,omitempty"`
 }
@@ -237,9 +250,13 @@ type BenchRow struct {
 	// TriedClasses is what actually ran against this row's page and parameter.
 	TriedClasses []string `json:"tried_classes,omitempty"`
 	// DiscoveredBy is "model", "layer" or empty when the page was never read.
-	DiscoveredBy string      `json:"discovered_by,omitempty"`
-	Cells        []BenchCell `json:"coverage_cells,omitempty"`
-	Note         string      `json:"note,omitempty"`
+	DiscoveredBy string `json:"discovered_by,omitempty"`
+	// Seeded marks a row whose page came from the set's seed list rather than
+	// from crawling: "found it" and "was told where to look" are different
+	// claims and the report must not merge them.
+	Seeded bool        `json:"seeded,omitempty"`
+	Cells  []BenchCell `json:"coverage_cells,omitempty"`
+	Note   string      `json:"note,omitempty"`
 }
 
 // BenchUnknown is a finding that matched no ground-truth row.
@@ -266,6 +283,7 @@ type BenchScore struct {
 	Requests int `json:"requests"`
 
 	TruthRows  int `json:"truth_rows"`
+	SeededRows int `json:"seeded_rows"`
 	Positives  int `json:"positives"`
 	Detected   int `json:"detected"`
 	Missed     int `json:"missed"`
@@ -409,10 +427,17 @@ func ScoreBench(in ScoreInput) BenchScore {
 	}
 
 	live := in.Live
+	seedKeys := make(map[string]bool, len(in.Set.Seeds))
+	for _, seed := range in.Set.Seeds {
+		seedKeys[BenchURLKey(seed)] = true
+	}
 	for _, row := range in.Truth {
 		key := BenchURLKey(row.URL)
 		host := BenchHost(row.URL)
-		br := BenchRow{Truth: row, TriedClasses: tried[key+"|"+row.Param], DiscoveredBy: discoveredBy[key]}
+		br := BenchRow{Truth: row, TriedClasses: tried[key+"|"+row.Param], DiscoveredBy: discoveredBy[key], Seeded: seedKeys[key]}
+		if br.Seeded {
+			s.SeededRows++
+		}
 		for _, c := range in.Cells {
 			if benchSameHost(c.Target, host) {
 				br.Cells = append(br.Cells, BenchCell{Target: c.Target, Activity: c.Activity, State: c.State,
