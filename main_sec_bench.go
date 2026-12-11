@@ -203,6 +203,60 @@ func secBenchRun(args []string) {
 		res = seedRes
 		fmt.Printf("seeds: %d given, %d page(s) added, %d request(s)\n", len(set.Seeds), seeded, res.Requests)
 	}
+	// A published OpenAPI or Swagger document is the fastest honest way to learn
+	// a service's endpoints, and the only way to see a single-page application's
+	// API at all: its links exist only in JavaScript, so a crawl walks one page
+	// and stops. Reading the document is discovery, not a finding. Every row it
+	// yields is marked spec-discovered in the score, next to the seeded ones, so
+	// "the tool knew where to look" never reads as "the tool found it".
+	if doc, derr := sec.FetchSpec(ctx, sec.HTTPGet{Timeout: time.Duration(f.timeout) * time.Second}, set.Root,
+		func(u string) error { _, err := eng.Guard.CheckURL(u); return err },
+		func(method, u string, status, bytes int, ms int64, err error) {
+			_, _ = eng.RecordRequest("sec_spec", method, u, status, bytes, ms, err)
+		}); derr != nil {
+		fmt.Printf("spec: none found (%s)\n", derr)
+	} else {
+		origin := set.Root
+		if u, perr := url.Parse(set.Root); perr == nil {
+			origin = u.Scheme + "://" + u.Host
+		}
+		seen := map[string]bool{}
+		for _, p := range res.Pages {
+			seen[sec.BenchURLKey(p.URL)] = true
+		}
+		added := 0
+		for _, ep := range doc.Endpoints {
+			if ep.Method != "GET" {
+				// The provers send GET requests today, so a POST-only endpoint
+				// would be counted as tested and tested by the wrong method.
+				continue
+			}
+			pageURL := sec.SpecPageURL(origin, ep.Path, ep.Query)
+			if _, err := eng.Guard.CheckURL(pageURL); err != nil {
+				res.Refused = append(res.Refused, sec.CrawlRefusal{URL: pageURL, Reason: err.Error()})
+				continue
+			}
+			if seen[sec.BenchURLKey(pageURL)] {
+				continue
+			}
+			seen[sec.BenchURLKey(pageURL)] = true
+			params := make([]sec.Param, 0, len(ep.Query))
+			for _, q := range ep.Query {
+				params = append(params, sec.Param{Name: q, Where: "query"})
+			}
+			res.Pages = append(res.Pages, sec.CrawledPage{URL: pageURL, Status: 200, Depth: 0, Params: params})
+			if err := eng.RecordSpecDiscover(t, doc.URL, pageURL, ep.Query); err != nil {
+				die(1, "eino sec bench run: "+err.Error())
+			}
+			added++
+		}
+		fmt.Printf("spec: %s %s at %s: %d endpoint(s), %d GET page(s) added, %d body parameter(s) named\n",
+			doc.Title, doc.Version, doc.URL, len(doc.Endpoints), added, doc.BodyParams)
+		if doc.BodyParams > 0 {
+			fmt.Printf("spec: %d body parameter(s) are named by the document and are not tested yet: body testing is not built\n", doc.BodyParams)
+		}
+	}
+
 	// Recorded after the seeds merge, so the audit log and the score request
 	// count cover every request this run actually sent.
 	if err := eng.RecordCrawl(t, res); err != nil {

@@ -82,55 +82,24 @@ jobs:
           docker ps | tee out/target.txt
 
       # The shelf is the fairness clause of the head-to-head: the external arms
-      # run with a bench of security tools on PATH, so ours must run with the
-      # same ones or the table compares two different things. The list lives at
-      # bench/arms/shelf.txt and is owned by the arms agent; this job consumes it
-      # and never writes it. One package per line, "#" starts a comment, and a
-      # line may pin a Go tool as name@version.
+      # run with a bench of security tools on PATH, so ours runs with the same
+      # ones, installed by the same script from the same list. The list and the
+      # installer live in bench/arms/ and are owned by the arms agent; this job
+      # consumes them and never writes them. What the run actually got goes into
+      # the artifact, so every row records its own shelf.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
       - name: Install the security shelf
         run: |
-          set -uo pipefail
-          SHELF=bench/arms/shelf.txt
-          if [ ! -f "$SHELF" ]; then
-            echo "shelf: $SHELF is not in the tree yet, so no shelf tools are installed. This line is the record that the arm ran without them." | tee out/shelf.log
+          if [ ! -f bench/arms/install-shelf.sh ]; then
+            echo "shelf: bench/arms/install-shelf.sh is not in the tree, so this arm ran with no shelf and is not shelf-comparable." | tee out/shelf-versions.txt
             exit 0
           fi
-          sudo apt-get update -qq
-          : > out/shelf.installed.txt
-          failed=""
-          while IFS= read -r raw; do
-            line=$(printf '%s' "$raw" | sed 's/#.*//' | xargs)
-            [ -z "$line" ] && continue
-            name=${line%@*}
-            ver=""
-            [ "$name" != "$line" ] && ver="@${line##*@}"
-            case "$name" in
-              nuclei|httpx)
-                # Not the apt package: apt's httpx is the Python HTTP client, a
-                # different tool with the same name, and nuclei is not packaged
-                # at all. Both are installed as Go binaries so the shelf holds
-                # the ProjectDiscovery tools the external arms use.
-                if sudo env GOBIN=/usr/local/bin "$(command -v go)" install \
-                     "github.com/projectdiscovery/${name}/cmd/${name}${ver:-@latest}" ; then
-                  printf '%s %s (go install%s)\n' "$name" "$("$name" -version 2>&1 | head -1)" "${ver:-@latest}" >> out/shelf.installed.txt
-                else
-                  failed="$failed $name"
-                fi
-                ;;
-              *)
-                if sudo apt-get install -y -qq "$name"; then
-                  printf '%s %s (apt)\n' "$name" "$(dpkg-query -W -f='${Version}' "$name" 2>/dev/null)" >> out/shelf.installed.txt
-                else
-                  failed="$failed $name"
-                fi
-                ;;
-            esac
-          done < "$SHELF"
-          cat out/shelf.installed.txt | tee out/shelf.log
-          if [ -n "$failed" ]; then
-            echo "shelf: could not install:$failed -- the arm would run with a different tool set than the other arms, so the job stops here rather than producing a row that is not comparable." | tee -a out/shelf.log
-            exit 1
-          fi
+          chmod +x bench/arms/install-shelf.sh
+          ./bench/arms/install-shelf.sh out/shelf-versions.txt
+          cat out/shelf-versions.txt
 
       - name: Build the arm
         run: |

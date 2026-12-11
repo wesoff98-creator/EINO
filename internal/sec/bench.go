@@ -254,9 +254,13 @@ type BenchRow struct {
 	// Seeded marks a row whose page came from the set's seed list rather than
 	// from crawling: "found it" and "was told where to look" are different
 	// claims and the report must not merge them.
-	Seeded bool        `json:"seeded,omitempty"`
-	Cells  []BenchCell `json:"coverage_cells,omitempty"`
-	Note   string      `json:"note,omitempty"`
+	Seeded bool `json:"seeded,omitempty"`
+	// Spec marks a row whose page was named by a published OpenAPI or Swagger
+	// document. Crawled, seeded and spec-discovered are three different claims
+	// and the report keeps them apart.
+	Spec  bool        `json:"spec_discovered,omitempty"`
+	Cells []BenchCell `json:"coverage_cells,omitempty"`
+	Note  string      `json:"note,omitempty"`
 }
 
 // BenchUnknown is a finding that matched no ground-truth row.
@@ -284,6 +288,8 @@ type BenchScore struct {
 
 	TruthRows  int `json:"truth_rows"`
 	SeededRows int `json:"seeded_rows"`
+	// SpecRows counts the rows whose page came from a published document.
+	SpecRows   int `json:"spec_rows"`
 	Positives  int `json:"positives"`
 	Detected   int `json:"detected"`
 	Missed     int `json:"missed"`
@@ -374,7 +380,7 @@ func ScoreBench(in ScoreInput) BenchScore {
 			continue
 		}
 		switch rec.Tool {
-		case "sec_proof", "sec_crawl", "sec_params", "sec_scan":
+		case "sec_proof", "sec_crawl", "sec_params", "sec_scan", "sec_spec":
 			s.Requests++
 		}
 	}
@@ -427,6 +433,12 @@ func ScoreBench(in ScoreInput) BenchScore {
 	}
 
 	live := in.Live
+	specKeys := map[string]bool{}
+	for _, rec := range in.Records {
+		if rec.Kind == KindDiscover && rec.Tool == "sec_spec" && rec.URL != "" {
+			specKeys[BenchURLKey(rec.URL)] = true
+		}
+	}
 	seedKeys := make(map[string]bool, len(in.Set.Seeds))
 	for _, seed := range in.Set.Seeds {
 		seedKeys[BenchURLKey(seed)] = true
@@ -437,6 +449,10 @@ func ScoreBench(in ScoreInput) BenchScore {
 		br := BenchRow{Truth: row, TriedClasses: tried[key+"|"+row.Param], DiscoveredBy: discoveredBy[key], Seeded: seedKeys[key]}
 		if br.Seeded {
 			s.SeededRows++
+		}
+		if specKeys[key] {
+			br.Spec = true
+			s.SpecRows++
 		}
 		for _, c := range in.Cells {
 			if benchSameHost(c.Target, host) {
@@ -616,6 +632,12 @@ func RenderBenchScore(s BenchScore) []string {
 		line := fmt.Sprintf("  %-28s %-14s", r.Truth.ID, r.Status)
 		if r.DiscoveredBy != "" {
 			line += fmt.Sprintf(" [read by %s]", r.DiscoveredBy)
+		}
+		if r.Seeded {
+			line += " [seeded]"
+		}
+		if r.Spec {
+			line += " [spec]"
 		}
 		if r.Truth.Positive() {
 			line += fmt.Sprintf(" class %-20s param %-14s", r.Truth.Class, benchOrDash(r.Truth.Param))

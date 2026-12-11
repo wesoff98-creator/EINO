@@ -1490,3 +1490,64 @@ tonight. Precision is 1.000 because one finding was raised and it was real.
 - `jc-stored-xss-feedback`: nothing sent and no discovery record. The endpoint takes a JSON
   body, and the parameter reader only looks at query parameters, so `comment` was never
   discovered. Needs body-parameter discovery.
+
+## Spec-driven discovery: read what the target already published
+
+A crawl cannot walk a single-page application, and no model fixes that: the links exist only
+in JavaScript, so the tool reads one page and stops. What does fix it is the document many
+services publish: an OpenAPI or Swagger description of their own endpoints and inputs.
+
+`sec bench run` now looks for one at thirteen usual paths on the target's own origin, and uses
+the first document that parses. Every candidate goes through the same scope check as a
+crawled link, every request is recorded, and every row the document produces is marked
+`spec_discovered` in the score next to the `seeded` rows, so "the tool knew where to look" is
+never read as "the tool found it".
+
+What a document may and may not do:
+
+- it contributes paths, methods and the names of query parameters, and it reports how many
+  body parameters it names;
+- only GET endpoints become pages, because the provers send GET requests today and a POST
+  endpoint counted as tested would be tested by the wrong method;
+- it never marks anything vulnerable. Discovery is not a finding, and the score keeps the
+  two apart.
+
+### Juice Shop publishes no spec, and that is a fact about the target
+
+Checked against the running app on 2026-12-11, all thirteen candidates, recorded in the run's
+audit chain under `sec_spec`:
+
+    spec: none found (no OpenAPI or Swagger document at the usual paths: /openapi.json (HTML,
+    not a document), ... /.well-known/openapi.json (HTML, not a document))
+
+Every path answers 200 with the SPA's HTML shell, which is why the body has to look like a
+document before it is treated as one. The repository ships `swagger.yml`, but it describes the
+NextGen B2B API and the running app answers `/b2b/v2/swagger.yml` with 401. So on the
+head-to-head target the spec path adds nothing, and the seeds remain the only way in.
+
+### Proven end to end on a target that does publish one
+
+`bench/targets/atlas` (a local fixture, not in the tree) now serves `/openapi.json`. The same
+bench run, on 2026-12-11:
+
+    crawl: 1 page(s) read, 0 with input
+    spec: atlas 1.0 at http://127.0.0.1:8097/openapi.json: 4 endpoint(s), 3 GET page(s) added, 1 body parameter(s) named
+    spec: 1 body parameter(s) are named by the document and are not tested yet: body testing is not built
+    page 1/4 http://127.0.0.1:8097
+    page 2/4 http://127.0.0.1:8097/fetch?url=1
+    page 3/4 http://127.0.0.1:8097/gql?query=1
+    page 4/4 http://127.0.0.1:8097/timing?id=1
+
+| set | spec rows | detected | missed | clean rows kept | precision | recall | FPR | requests | wall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| atlas (3 truth rows, all spec-discovered) | 3 | 1 | 1 | 1 of 1 | 1.000 | 0.500 | 0.000 | 20 | 0.63 s |
+
+The crawl saw one page with no inputs. The document turned that into three pages with the
+parameters the service itself named, and one of them (`/timing?id=`, `F-aada2e85`) was a real
+planted bug. The SSRF row on `/fetch?url=` was tested and not found, and the control row stayed
+clean.
+
+The six unit tests for this are in `internal/sec/spec_test.go`: a JSON document, a YAML one,
+an SPA shell that must not parse, a fetch that finds the document and records every attempt,
+a candidate the scope refuses (no request may reach it), and the page URL that carries the
+named parameters.

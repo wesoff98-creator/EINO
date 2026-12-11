@@ -212,6 +212,23 @@ func (e *Eng) RecordDiscover(t Target, rawURL string, params []string) (int64, e
 // read itself, because the model produced none. It is a separate record from the
 // tool's: a reader has to be able to tell "the model read this page" from "the
 // layer read it", the same way a finding says whose call it was.
+// RecordSpecDiscover writes one discover record per endpoint a published
+// OpenAPI or Swagger document named. It is its own tool name so the score can
+// say how the tool knew about a page, and so a spec-discovered row is never read
+// as one the crawl found.
+func (e *Eng) RecordSpecDiscover(t Target, specURL, endpointURL string, params []string) error {
+	if e == nil || e.Audit == nil {
+		return nil
+	}
+	detail := fmt.Sprintf("%s named by the spec at %s", Plural(len(params), "parameter", "parameters"), specURL)
+	if len(params) > 0 {
+		detail = fmt.Sprintf("%s named by the spec at %s: %s", Plural(len(params), "parameter", "parameters"), specURL, strings.Join(params, ", "))
+	}
+	_, err := e.Audit.AppendSeq(Record{Kind: KindDiscover, Tool: "sec_spec", Target: t.String(),
+		URL: endpointURL, Params: params, Detail: detail})
+	return err
+}
+
 func (e *Eng) RecordLayerDiscover(t Target, rawURL string, params []string) (int64, error) {
 	if e == nil || e.Audit == nil {
 		return 0, nil
