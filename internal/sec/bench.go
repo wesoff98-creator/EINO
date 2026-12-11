@@ -505,7 +505,12 @@ func ScoreBench(in ScoreInput) BenchScore {
 			// finding of another class is not what this row is about.
 			var onRow []*scoredFinding
 			for _, sf := range matched {
-				if sf.used || sf.class != row.Class {
+				if sf.used {
+					continue
+				}
+				// A control row that names a class claims only that class; a row
+				// that names none claims that nothing at all should fire here.
+				if row.Class != "" && sf.class != row.Class {
 					continue
 				}
 				onRow = append(onRow, sf)
