@@ -8,6 +8,11 @@ VAULT_USER=${VAULT_USER:-/home/sandbox/.vault/github-token-for-eino-repo-8ce29f/
 VAULT_TOKEN=${VAULT_TOKEN:-/home/sandbox/.vault/github-token-for-eino-repo-8ce29f/password}
 [ -r "$VAULT_TOKEN" ] || { echo "push-repo: no token file at $VAULT_TOKEN" >&2; exit 1; }
 USER=$(cat "$VAULT_USER")
+# One API call before git: a dead token reads as "invalid username or token" from
+# git, which is the same message a dozen other things produce. Checking here means
+# a stale vault value never reaches the push.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 15 -H "Authorization: Bearer $(cat "$VAULT_TOKEN")" https://api.github.com/user)
+[ "$CODE" = "200" ] || { echo "push-repo: the stored token is not accepted by GitHub (GET /user returned $CODE); refresh the vault entry before pushing" >&2; exit 1; }
 ASKPASS=$(mktemp)
 chmod 700 "$ASKPASS"
 cat >"$ASKPASS" <<'AP'
