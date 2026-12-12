@@ -1407,6 +1407,15 @@ func (s *Session) emitEndState() {
 	s.writeRunReport()
 }
 
+// relTo is path relative to dir when it is inside it, and the path itself
+// otherwise, so a line can stay short on a narrow terminal.
+func relTo(dir, path string) string {
+	if rel, err := filepath.Rel(dir, path); err == nil && !strings.HasPrefix(rel, "..") {
+		return rel
+	}
+	return path
+}
+
 // writeRunReport writes the engagement report once per session, when the run
 // produced findings. It is built from runs.jsonl and findings.jsonl, never from
 // memory, and a failure to write it is said out loud rather than swallowed.
@@ -1430,7 +1439,11 @@ func (s *Session) writeRunReport() {
 		return
 	}
 	s.reportWritten = true
-	s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf("report: %s (%s) · %d finding(s)", md, js, len(fs))})
+	// The path is printed relative to the engagement. A phone is forty columns
+	// wide and an absolute path there is an ellipsis with nothing usable behind
+	// it; "reports/report-<ts>.md" is a path he can open from the engagement.
+	s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf("report: %s · %d finding(s) (also %s)",
+		relTo(s.Sec.Dir, md), len(fs), filepath.Base(js))})
 }
 
 // completeCoverage runs the declared classes a finished plan never tried on a
