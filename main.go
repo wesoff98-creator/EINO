@@ -29,7 +29,7 @@ import (
 	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
-const version = "0.1.3"
+const version = "0.1.4"
 
 // buildDate is set at build time with -X main.buildDate=<date>. A report names
 // the build that produced it, so a reader can tell two runs apart.
