@@ -301,6 +301,10 @@ def score_external(args) -> dict:
         "true_positive_findings": tp_findings,
         "false_positive_findings": fp_findings,
         "unknown_findings": len(unknown),
+        # bench.go prints 0 when no finding matched a row, which reads as a
+        # measured zero. The JSON keeps that value for schema parity and the
+        # count beside it lets the text say n/a instead.
+        "findings_matched": tp_findings + fp_findings,
         "precision": round(precision, 4),
         "recall": None if recall is None else round(recall, 4),
         "recall_counting_untested_as_missed": None if recall_all is None else round(recall_all, 4),
@@ -342,7 +346,7 @@ def render(s: dict) -> str:
         f"never tested   {s.get('not_tested')}",
         f"false positive {s.get('false_positive_rows')} row(s), {s.get('false_positive_findings')} finding(s)",
         f"unknown        {s.get('unknown_findings')}",
-        f"precision      {s.get('precision')}",
+        "precision      " + (f"{s.get('precision')}" if s.get("findings_matched") else "n/a (no finding matched a truth row)"),
         f"recall         {s.get('recall')}",
         f"recall*        {s.get('recall_counting_untested_as_missed')}",
         f"FPR            {s.get('false_positive_rate')}",

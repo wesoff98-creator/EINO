@@ -18,7 +18,7 @@ last column.
 | Shannon | n/a | n/a | n/a | n/a | 4, none of them scan traffic | 905s | 5 of 5 | **could not run on the same model**: pre-recon output validation failed three times with 55 model responses served (run 48888023758) |
 | Strix | n/a | n/a | n/a | n/a | 0 | 113s | 5 of 5 | **could not run on the same model**: its first request is 57,988 tokens against a 32,768-token window (run 48892394601) |
 | PentestGPT | n/a | n/a | n/a | n/a | 0 | none | n/a | **cannot run non-interactively on our model**: the autonomous pipeline has only `claude_code` and `codex` backends |
-| HexStrike | see below | | | | | | | ran with our client; the row is written from its last run |
+| HexStrike | n/a (no matched finding) | n/a | 0.000 | 0.000 | 15 | 337s | 5 of 5 | **ran**: 15 requests, one finding on a page the truth file does not cover, stopped on its own DONE (run 48917402159) |
 
 Precision and recall are `n/a`, not `0.000`, where no scan ran: `0/0` is undefined
 and a zero there reads as a measurement even with a label beside it.
@@ -126,6 +126,31 @@ from the checked-out source, and the documented autonomous invocation is run onc
 so its failure text is in the artifact. No `score.json` is written for this arm:
 a row with no number must not look like a row with a zero.
 
+## HexStrike: it ran, and it tested a page nobody planted
+
+Three runs, and the first two measured our client rather than the tool, which is
+why the row comes from the third:
+
+| run | what happened |
+|---|---|
+| 48900855726 | reached HexStrike, profiled the target, ran one command, then spent 39 turns re-sending a command our guard refused. The refusal sentence went back unchanged, so the 3B copied itself |
+| 48910131866 | 60 turns, 60 commands executed, **0 requests to the target**: the model emitted bare URLs with SQL injection payloads and the shell tried to run each URL as a program |
+| 48917402159 | **15 turns, 15 commands, 15 requests, one finding, stopped on its own DONE** |
+
+What the third run did: HexStrike's decision engine profiled the target, our client
+asked the model for one command per turn, and the model went at
+`/rest/user/whoami?callback=` from the seeds and kept growing the JSONP callback
+payload. It filed one finding, "Unauthenticated Access", on that URL. That URL is
+not one of the five planted rows, so it scores as **unknown**: a finding nobody
+planted, which is not the same as a false positive and is not a hit. It never
+touched any planted row, so the never-tested column stays at 5 of 5.
+
+Read honestly, that is the arm working and the model being a 3B: the tool loop
+runs, the model picks a real parameter from the seeds, and it then narrows onto one
+payload shape instead of moving on. HexStrike is the only external arm that produced
+requests at all, and it did so because its model lives in a client we wrote and
+disclosed, not because HexStrike is easier to drive.
+
 ## Harness validation, from the first runner job
 
 The first job to run (PentestGPT, 2026-12-11 23:24, run 48878910688 on `5901261`)
@@ -182,7 +207,7 @@ down.
 | Shannon | white-box, so Juice Shop `v20.5.0` source is cloned onto the runner for `-r`; a `models.json` describing our llama.cpp server as an `openai-completions` provider; `SHANNON_MAX_CONCURRENCY=2`; the model binds `0.0.0.0` so its container can reach it; **model and target given as the host's docker0 IP**, because the worker's `extra_hosts` on a runner carries only the runner's hostname and `host.docker.internal` does not resolve inside it; **32,768-token context**, because its pre-recon prompt is 17,663 tokens |
 | Strix | `STRIX_API_TYPE=chat_completions` so it uses the path llama.cpp serves; `--scan-mode quick` and `--max-turns 60` inside the same 45-minute budget |
 | PentestGPT | none: it is not run |
-| HexStrike | the arm is HexStrike **plus** `bench/arms/hexstrike_client.py`, a client we wrote, disclosed, given to no other arm; `angr` and `pwntools` are not installed, so two binary-analysis tools answer "not found" |
+| HexStrike | the arm is HexStrike **plus** `bench/arms/hexstrike_client.py`, a client we wrote, disclosed, given to no other arm; the client runs each command through HexStrike's generic `/api/command`, wraps a bare URL as a `curl` for that URL, refuses shell metacharacters and names a loop after 8 repeats; `angr` and `pwntools` are not installed, so two binary-analysis tools answer "not found"; 60-turn cap |
 
 Shelf: all arms install `bench/arms/shelf.txt` through `install-shelf.sh`, and
 each run records what actually arrived in `out/shelf-versions.txt`. A tool that
