@@ -596,6 +596,11 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 	if s.RunPlanFirst && s.Sec != nil && s.Plan != nil && s.Plan.Approved && !s.layerRan {
 		s.layerRan = true
 		s.runLayerFallback(ctx)
+		// The engine has already done the work the person asked for, so the
+		// report and its path go on screen now, before the model gets its turn.
+		// A slow model then adds its summary when it lands instead of holding
+		// the answer hostage behind "waiting on the model".
+		s.writeRunReport()
 	}
 
 	step := 0
