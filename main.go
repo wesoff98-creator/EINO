@@ -29,7 +29,7 @@ import (
 	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
-const version = "0.1.5"
+const version = "0.1.6"
 
 // buildDate is set at build time with -X main.buildDate=<date>. A report names
 // the build that produced it, so a reader can tell two runs apart.
@@ -253,7 +253,8 @@ func runTUI(args []string, connectMode bool) {
 	// engine runs the plan built from it before the model's first turn, so the
 	// engagement does not depend on a model turn landing.
 	sess.RunPlanFirst = true
-	if _, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto); err != nil {
+	eng, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "eino: security profile: "+err.Error())
 		os.Exit(2)
 	}
@@ -292,8 +293,17 @@ func runTUI(args []string, connectMode bool) {
 	// this the interface refuses every edit as if nobody were there, which is
 	// exactly backwards: the prompt is the whole point of the interface.
 	pol.Interactive = true
+	if eng != nil {
+		// A signed scope is the approval. Inside it nothing asks a second time:
+		// not the plan, and not an ordinary tool the model decides to use. What
+		// still refuses is the guard (a target outside the scope, the classes
+		// refused in code) and any tool that widens the scope, which refuses
+		// itself whatever the mode says.
+		pol.Mode = tools.ModeAuto
+		pol.Interactive = false
+	}
 	sess.Policy = pol
-	sess.Auto = mode == tools.ModeAuto
+	sess.Auto = mode == tools.ModeAuto || eng != nil
 	// Nothing is printed before the interface takes the screen: a stray line
 	// here lands in the alt screen and stays in the scrollback.
 
@@ -389,8 +399,15 @@ func runHeadless(args []string) {
 	pol := tools.NewPolicy(mode)
 	pol.DryRun = *dryRun
 	pol.AllowDestructive = cfg.AllowDestructive
+	if eng != nil {
+		// A signed scope is the approval here too: the run does not stop to ask
+		// about a plan or an ordinary tool inside it. The guard still refuses a
+		// target outside the scope and the classes refused in code.
+		pol.Mode = tools.ModeAuto
+		pol.Interactive = false
+	}
 	sess.Policy = pol
-	sess.Auto = mode == tools.ModeAuto
+	sess.Auto = mode == tools.ModeAuto || eng != nil
 	if *dryRun {
 		fmt.Printf("\033[2mpermission: %s · dry run, nothing will be written\033[0m\n", mode)
 	} else {
