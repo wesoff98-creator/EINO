@@ -122,6 +122,9 @@ func toolOutput(s *Session) string {
 func TestStepWithoutPlanIsRefused(t *testing.T) {
 	eng := writeSecScope(t, t.TempDir(), []string{"10.0.0.5"})
 	s, runs, _ := secSession(t, eng)
+	// Attaching a signed engagement now approves the plan built from it, so the
+	// no-plan world has to be made here: a session that never got a plan.
+	s.Plan = nil
 	s.runTool(context.Background(), call("fake_nmap", `{"target":"10.0.0.5","technique":"enum"}`))
 	if atomic.LoadInt32(runs) != 0 {
 		t.Fatal("the tool ran without an approved plan")
@@ -338,6 +341,9 @@ func TestRealNmapRunsOnlyAsApprovedStepAndStoresEvidence(t *testing.T) {
 	s := New(&config.Config{}, nil, reg, t.TempDir())
 	s.Policy = &tools.Policy{Mode: tools.ModeAsk, Interactive: true}
 	s.AttachSecurity(eng)
+	// The signed scope approves its own plan now, so the no-plan world is made
+	// explicit: clear it, and the step must be refused rather than run.
+	s.Plan = nil
 
 	// Without an approved plan the tool must not run at all.
 	s.runTool(context.Background(), call("nmap_scan", `{"target":"10.0.0.5","profile":"top"}`))
@@ -426,7 +432,13 @@ func TestPlanPreviewWorksWhenTheRegistryHasNoHooks(t *testing.T) {
 	}
 	s.Respond(appr.ID, false)
 	<-done
-	if s.Plan != nil && s.Plan.Approved {
-		t.Fatal("a rejected plan was installed anyway")
+	// The scope plan is already in force, so the check is that the rejected one
+	// was not installed on top of it: its step is nowhere in the plan that runs.
+	if s.Plan != nil {
+		for _, st := range s.Plan.Steps {
+			if st.Tool == "nmap_scan" {
+				t.Fatal("a rejected plan was installed anyway")
+			}
+		}
 	}
 }

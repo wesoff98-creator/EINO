@@ -122,16 +122,18 @@ type Session struct {
 	Task      string
 	// Todos is the plan the model keeps for this session.
 	Todos *tools.TodoList
-	// ApproveScopePlan is set by the operator flag that says: approve the plan
-	// this run builds from the scope I already signed. It approves that plan and
-	// nothing else: a step the plan does not contain, or a change to one, is
-	// still a question for a person.
-	ApproveScopePlan bool
 	// Sec is the engagement in the security profile, nil in the coding
 	// profile. When it is set, a security step needs an approved plan.
 	Sec *sec.Eng
 	// Plan is the approved plan for this session.
 	Plan *sec.Plan
+	// RunPlanFirst is set by the product entries (the chat and the security
+	// run): the approved plan is executed by the deterministic engine before the
+	// model's first turn. It is not a user flag and there is nothing to type.
+	RunPlanFirst bool
+	// layerRan records that the engine already ran the plan for this session, so
+	// it runs once and not once per user turn.
+	layerRan bool
 	// Playbook is the structural layer that decides what may follow a
 	// discovery and when the turn ends. Nil when it is off.
 	Playbook *sec.Playbook
@@ -582,6 +584,17 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 	}})
 
 	s.add(gateway.Message{Role: "user", Content: prompt})
+
+	// The signature already approved the plan, so the deterministic engine runs
+	// it before the model gets a turn: crawl the page, read its inputs, prove in
+	// the declared class order. The model then reads results instead of being the
+	// only thing between the person and a finding. Without this, a slow model
+	// leaves the chat on "thinking" with an approved plan and nothing run, which
+	// is the same dead end in a nicer frame.
+	if s.RunPlanFirst && s.Sec != nil && s.Plan != nil && s.Plan.Approved && !s.layerRan {
+		s.layerRan = true
+		s.runLayerFallback(ctx)
+	}
 
 	step := 0
 	for step = 0; step < s.stepBudget(); step++ {
@@ -1340,7 +1353,7 @@ func (s *Session) runLayerFallback(ctx context.Context) {
 	if len(params) == 0 {
 		return
 	}
-	s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf("the layer is proving %v on %s in its declared class order, because the model did not", params, page)})
+	s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf("the layer is proving %v on %s in its declared class order", params, page)})
 	ran, confirmed := 0, 0
 	for _, param := range params {
 		for _, class := range sec.FallbackClassOrder {

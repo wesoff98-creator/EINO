@@ -45,10 +45,7 @@ type Model struct {
 	input         textarea.Model
 	spin          spinner.Model
 
-	busy bool
-	// splash is the startup screen: the session has not started until the
-	// operator presses a key.
-	splash  bool
+	busy    bool
 	ctx     context.Context
 	cancel  context.CancelFunc
 	events  chan agent.Event
@@ -149,8 +146,6 @@ func New(cfg *config.Config, pool *gateway.Pool, sess *agent.Session, root, vers
 	// conversation instead, not a greeting on top of it.
 	if len(m.blocks) == 0 {
 		m.blocks = append(m.blocks, m.welcomeBlock())
-		// A fresh session opens on the splash; a resumed one opens on its work.
-		m.splash = true
 	}
 	return m
 }
@@ -336,13 +331,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleEvent(agent.Event(msg))
 
 	case tea.KeyMsg:
-		if m.splash {
-			// The splash is a door, not a screen: any key opens it, and the
-			// one key it names is the one that is easiest to find.
-			m.splash = false
-			m.invalidate()
-			return m, nil
-		}
 		if m.mode == modeConnect {
 			return m.updateConnect(msg)
 		}
@@ -1061,9 +1049,6 @@ func (m *Model) View() string {
 	}
 	if m.mode == modeConnect {
 		return m.connect.View()
-	}
-	if m.splash {
-		return m.splashView(m.width, m.height)
 	}
 	setAccent(m.accentColor())
 	m.input.Cursor.Style = lipgloss.NewStyle().Foreground(cBg).Background(accentCur)

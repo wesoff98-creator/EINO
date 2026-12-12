@@ -112,91 +112,6 @@ func paintPage(lines []string, w int) []string {
 	return out
 }
 
-// splashView is the screen before the session: the welcome bar, the mark, and
-// the one key that starts it. It is deliberately quiet: nothing here is a
-// control, so nothing here competes with the line at the bottom.
-func (m *Model) splashView(w, h int) string {
-	width := w - 4
-	if width > 62 {
-		width = 62
-	}
-	if width < 28 {
-		width = 28
-	}
-	accentStyle := lipgloss.NewStyle().Foreground(accent())
-	border := accentStyle
-	var lines []string
-	title := truncate(gSpark+" Welcome to the EINO security preview!", width-2)
-	lines = append(lines,
-		border.Render("╭"+strings.Repeat("─", width)+"╮"),
-		border.Render("│")+" "+accentStyle.Render(padRight(title, width-2))+" "+border.Render("│"),
-		border.Render("╰"+strings.Repeat("─", width)+"╯"),
-		"",
-	)
-	// The gate is the mark's own size: forty columns by seven rows, so it needs
-	// forty-two columns and twenty rows of frame, not a whole screen.
-	big := w >= 42 && h >= 20
-	if big {
-		for _, l := range markBig {
-			lines = append(lines, padCenter(accentStyle.Render(l), w-1))
-		}
-	} else {
-		for _, l := range logoLines() {
-			lines = append(lines, padCenter(accentStyle.Render(l), w-1))
-		}
-	}
-	lines = append(lines, "")
-	// The box and the mark belong together: the mark follows the box after a
-	// single blank row, and whatever space is left falls below them. A hole
-	// between the two reads as two screens that failed to line up.
-	out := make([]string, 0, h)
-	for len(out) < 2 && len(out) < h-1 {
-		out = append(out, "")
-	}
-	out = append(out, lines...)
-	for len(out) < h-2 {
-		out = append(out, "")
-	}
-	out = append(out, padCenter(loginLine(w-1), w-1))
-	for i, l := range out {
-		if lipgloss.Width(l) > w-1 {
-			out[i] = truncate(l, w-1)
-		}
-	}
-	out = append(out, "")
-	return strings.Join(paintPage(out, w), "\n")
-}
-
-// loginLine is the one sentence at the bottom, written to fit. On a narrow
-// terminal the tail goes rather than the key: the sentence is a door, and the
-// key is the handle.
-func loginLine(width int) string {
-	accentStyle := lipgloss.NewStyle().Foreground(accent())
-	variants := []struct {
-		mark  bool
-		plain string
-		tail  string
-	}{
-		{true, "Login successful. Press ", " to continue"},
-		{false, "Login successful. Press ", " to continue"},
-		{false, "Press ", " to continue"},
-		{true, "Login successful. Press ", ""},
-		{false, "Login: ", ""},
-	}
-	for _, v := range variants {
-		mark := ""
-		if v.mark {
-			mark = accentStyle.Render(gSpark) + " "
-		}
-		line := mark + sDim.Render(v.plain) +
-			accentStyle.Bold(true).Render("Enter") + sDim.Render(v.tail)
-		if lipgloss.Width(line) <= width {
-			return line
-		}
-	}
-	return accentStyle.Bold(true).Render("Enter")
-}
-
 // markBig is the mark the user chose: 3d-ascii, forty columns by seven rows,
 // generated rather than typed (pyfiglet -f 3d-ascii EINO, trailing spaces
 // trimmed). Every non-space cell takes the accent and nothing is bold, so the
@@ -235,11 +150,10 @@ func (m *Model) renderWelcome(b *block, w int) []string {
 	inner := width - 2
 	border := lipgloss.NewStyle().Foreground(accent())
 
-	// The mark the user chose is forty columns by seven, so it needs
-	// forty-two columns and twenty rows of frame. When the frame has them the
-	// box is the mark and the welcome line, centred on the same pad, and
-	// nothing else.
-	if m.width >= 42 && m.height >= 20 && markWidth() <= inner {
+	// The mark is a drawing, so it is drawn only where a drawing reads: past a
+	// hundred columns, never on a phone, where forty columns of box glyphs land
+	// where letters should be.
+	if m.width > 100 && m.height >= 24 && markWidth() <= inner {
 		pad := (inner - markWidth()) / 2
 		if pad < 1 {
 			pad = 1

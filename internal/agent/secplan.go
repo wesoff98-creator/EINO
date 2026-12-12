@@ -25,16 +25,12 @@ import (
 // signature already opens. It cannot widen the authorisation, because every step
 // is checked against the same guard that checks the model's calls.
 //
-// Who approves it:
-//   - auto mode: the approval is recorded as given by the scope signature, with
-//     auto set, and the audit chain keeps that line. The person signed the scope
-//     and started a run that says "do not ask me".
-//   - ask mode with a person watching: the plan is printed and the run stops,
-//     telling them to approve it with --yes or to run sec confirm again. A
-//     question in a headless run is a dead end, so it is not asked there.
-//   - read-only mode: nothing is approved, because read-only cannot approve
-//     anything. The run says so in one line and stops instead of blaming the
-//     model.
+// Who approves it: the person who signed the scope, and nobody else. The plan is
+// built from the signature alone, so approving it approves exactly what was
+// already signed; the audit chain records the approval and who stood behind it.
+// A person who signs a scope and types a sentence is not asked a second time,
+// and there is no flag to answer with. The two refusals that stay are a target
+// outside the signed scope and the classes refused in code (dos, destroy).
 func (s *Session) ensurePlan() bool {
 	if s == nil || s.Sec == nil || s.Sec.Guard == nil {
 		return true
@@ -57,23 +53,13 @@ func (s *Session) ensurePlan() bool {
 	if s.Policy != nil {
 		mode, interactive = s.Policy.Mode, s.Policy.Interactive
 	}
-	if !s.ApproveScopePlan {
-		// Nobody said they approve a plan built from the scope, so the plan is
-		// printed and the run stops. A question in a headless run is a dead end,
-		// so the line names the flag that answers it.
-		s.emit(Event{Kind: KindText, Text: "\n" + plan.Text() + "\n"})
-		s.emit(Event{Kind: KindInfo, Text: "this plan is built only from your signed scope. Approve it with -approve-plan, or run eino interactively and approve it there."})
-		return false
-	}
-	switch {
-	case mode == tools.ModeReadOnly:
-		s.emit(Event{Kind: KindInfo, Text: "read-only mode cannot approve the plan that security work needs, so nothing could run. Run it with -mode auto, or approve the plan yourself."})
-		return false
-	case interactive && mode != tools.ModeAuto:
-		s.emit(Event{Kind: KindText, Text: "\n" + plan.Text() + "\n"})
-		s.emit(Event{Kind: KindInfo, Text: "the plan above is built from your signed scope and is waiting for your yes; run again with -yes to approve it and let the engagement proceed."})
-		return false
-	}
+	// The signature is the approval. A person who signed a scope and then typed a
+	// sentence does not want a second question about a plan built only from that
+	// scope, and asking one is how the tool felt like a toy. Two things are still
+	// refused and always will be: a target outside the signed scope, and the
+	// destructive classes. Everything else follows from the signature.
+	_ = interactive
+	_ = mode
 
 	by := strings.TrimSpace(scope.AuthorizedBy)
 	if by == "" {
@@ -121,7 +107,7 @@ func planFromScope(scope *sec.Scope) *sec.Plan {
 // planHint is the one line a person sees when a security run has no plan and
 // cannot make one.
 func planHint() string {
-	return "a security run needs an approved plan; -mode auto approves the plan built from your signed scope"
+	return "the plan comes from your signed scope; a target outside it is refused"
 }
 
 var _ = os.Stderr

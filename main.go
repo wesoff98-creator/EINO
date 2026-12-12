@@ -29,7 +29,7 @@ import (
 	"github.com/wesoff98-creator/eino/internal/tui"
 )
 
-const version = "0.1.2"
+const version = "0.1.3"
 
 // buildDate is set at build time with -X main.buildDate=<date>. A report names
 // the build that produced it, so a reader can tell two runs apart.
@@ -77,17 +77,17 @@ func main() {
 	}
 	switch cmd {
 	case "":
-		// No arguments opens the security console. This is one product, offensive
-		// security: a first run that lands in a coding assistant is the wrong
-		// hello, and the tool's whole argument is that nothing happens before a
-		// scope is signed. With no engagement yet there is no console to draw, so
-		// the first run gets the three commands that create one instead of an
-		// error about a directory.
-		if !anyEngagement() {
+		// No arguments opens the security chat. One product, offensive security,
+		// and the thing a person wants when they type the binary's name: a prompt
+		// they can type a sentence into. Not a console that needs keys, not a
+		// menu, not a splash. The only thing in front of it is the signed scope,
+		// because nothing runs without one.
+		dir, ok := latestSignedEngagement()
+		if !ok {
 			fmt.Print(firstRun)
 			return
 		}
-		secCmd(append([]string{"ui"}, args...))
+		runTUI(append([]string{"--profile", "security", "--scope", dir}, args...), false)
 	case "chat":
 		// Kept, not advertised: the coding TUI is still reachable by name for
 		// anyone who used it before, and it is not in the help, the README or the
@@ -138,6 +138,32 @@ No engagement yet. Start with the scope, because nothing runs without one:
 eino sec --help lists everything: crawl, params, proof, findings, coverage,
 verify, resume, bench, report.
 `
+
+// latestSignedEngagement returns the most recently signed engagement, which is
+// the one a bare eino opens the chat on. A draft does not count: the signature is
+// what makes the tool allowed to do anything at all.
+func latestSignedEngagement() (string, bool) {
+	root := filepath.Join(config.Home(), "sec")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", false
+	}
+	best, bestMod := "", time.Time{}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		p := filepath.Join(root, e.Name())
+		info, ierr := os.Stat(sec.ScopePathFor(p))
+		if ierr != nil {
+			continue
+		}
+		if info.ModTime().After(bestMod) {
+			best, bestMod = p, info.ModTime()
+		}
+	}
+	return best, best != ""
+}
 
 // anyEngagement reports whether there is an engagement to open a console over.
 func anyEngagement() bool {
@@ -223,6 +249,10 @@ func runTUI(args []string, connectMode bool) {
 		reg = tools.WithSecurity(reg, nil)
 	}
 	sess := agent.New(cfg, pool, reg, cwd)
+	// In the product entry the signed scope is the approval: the deterministic
+	// engine runs the plan built from it before the model's first turn, so the
+	// engagement does not depend on a model turn landing.
+	sess.RunPlanFirst = true
 	if _, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto); err != nil {
 		fmt.Fprintln(os.Stderr, "eino: security profile: "+err.Error())
 		os.Exit(2)
@@ -297,7 +327,6 @@ func runHeadless(args []string) {
 	profileFlag := fs.String("profile", "", "coding (default) or security")
 	scopeFlag := fs.String("scope", "", "engagement directory for the security profile")
 	planFlag := fs.String("plan", "", "approved plan file for a headless security run")
-	approvePlan := fs.Bool("approve-plan", false, "approve the plan built from the signed scope, for a headless security run")
 	fs.Parse(args)
 	task := strings.Join(fs.Args(), " ")
 	if strings.TrimSpace(task) == "" {
@@ -317,7 +346,7 @@ func runHeadless(args []string) {
 		reg = tools.WithSecurity(reg, nil)
 	}
 	sess := agent.New(cfg, pool, reg, cwd)
-	sess.ApproveScopePlan = *approvePlan
+	sess.RunPlanFirst = true
 	eng, err := attachSecurity(sess, cfg, *scopeFlag, *profileFlag, *auto)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "eino: security profile: "+err.Error())

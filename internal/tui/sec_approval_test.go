@@ -18,7 +18,6 @@ func TestSecurityStepApprovalAt52Columns(t *testing.T) {
 	pool := gateway.NewPool(cfg)
 	sess := agent.New(cfg, pool, tools.New(), ".")
 	m := New(cfg, pool, sess, ".", "0.1.0")
-	m.splash = false
 	m.width, m.height, m.provider = 52, 30, "groq"
 
 	pending := &block{
@@ -72,7 +71,6 @@ func TestPlanApprovalOffersTwoAnswers(t *testing.T) {
 	pool := gateway.NewPool(cfg)
 	sess := agent.New(cfg, pool, tools.New(), ".")
 	m := New(cfg, pool, sess, ".", "0.1.0")
-	m.splash = false
 	m.width, m.height, m.provider = 52, 30, "groq"
 	pending := &block{
 		kind: bDiff, id: "call-2", name: "sec_plan", arg: "plan: 3 steps",
@@ -98,7 +96,6 @@ func TestRefusedStepLooksFailedNotAbsent(t *testing.T) {
 	pool := gateway.NewPool(cfg)
 	sess := agent.New(cfg, pool, tools.New(), ".")
 	m := New(cfg, pool, sess, ".", "0.1.0")
-	m.splash = false
 	m.width, m.height, m.provider = 100, 34, "groq"
 
 	call := "call-1"

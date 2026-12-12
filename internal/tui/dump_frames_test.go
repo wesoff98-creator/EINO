@@ -26,12 +26,11 @@ func TestDumpFrames(t *testing.T) {
 	for _, size := range [][2]int{{52, 30}, {80, 30}, {52, 20}} {
 		w, h := size[0], size[1]
 
-		// The splash, as it opens.
+		// The first frame, as it opens: the chat, with nothing in front of it.
 		m := newTestModel()
 		m.width, m.height = w, h
 		m.version = "0.1.0"
-		m.splash = true
-		write(frameName("splash", w, h), m.View())
+		write(frameName("firstframe", w, h), m.View())
 
 		// The session behind it: a user message on its bar, a tool call with its
 		// result, and the answer.
@@ -99,8 +98,7 @@ func TestDumpLightFrames(t *testing.T) {
 	m := newTestModel()
 	m.width, m.height = 52, 30
 	m.version = "0.1.0"
-	m.splash = true
-	if err := os.WriteFile(filepath.Join(dir, "splash-light-52x30.txt"), []byte(m.View()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "firstframe-light-52x30.txt"), []byte(m.View()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s := newTestModel()

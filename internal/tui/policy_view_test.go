@@ -22,7 +22,6 @@ func TestBlockedAndPreviewToolsAreVisibleAt52Columns(t *testing.T) {
 	pool := gateway.NewPool(cfg)
 	sess := agent.New(cfg, pool, tools.New(), ".")
 	m := New(cfg, pool, sess, ".", "0.1.0")
-	m.splash = false
 	m.width, m.height, m.provider = 52, 30, "groq"
 	m.blocks = []*block{
 		{kind: bTool, id: "1", name: "edit_file", arg: "text/reverse.go", status: "blocked",
@@ -69,7 +68,6 @@ func TestHeaderFitsTheFrameAt52Columns(t *testing.T) {
 	long := "/home/sandbox/projects/2026/client-work/eino-big-rewrite"
 	sess := agent.New(cfg, pool, tools.New(), long)
 	m := New(cfg, pool, sess, long, "0.1.0")
-	m.splash = false
 	m.width, m.height, m.provider = 52, 30, "groq"
 	m.blocks = []*block{
 		{kind: bTool, id: "1", name: "edit_file", arg: "text/reverse.go", status: "blocked",

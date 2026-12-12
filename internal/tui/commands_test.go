@@ -150,9 +150,6 @@ func newTestModel() *Model {
 	sess := &agent.Session{Events: make(chan agent.Event, 1)}
 	m := New(cfg, nil, sess, ".", "test")
 	m.width, m.height = 80, 24
-	// The splash is the real first screen; a test about the frame behind it
-	// steps past it here and the splash has its own test.
-	m.splash = false
 	return m
 }
 

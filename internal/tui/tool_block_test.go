@@ -17,7 +17,6 @@ func toolModel(t *testing.T, w int) *Model {
 	sess := agent.New(cfg, pool, tools.New(), ".")
 	m := New(cfg, pool, sess, ".", "0.1.0")
 	m.width, m.height, m.provider = w, 30, "groq"
-	m.splash = false
 	return m
 }
 
