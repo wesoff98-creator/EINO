@@ -134,6 +134,8 @@ type Session struct {
 	// layerRan records that the engine already ran the plan for this session, so
 	// it runs once and not once per user turn.
 	layerRan bool
+	// reportWritten records that this session already wrote its report.
+	reportWritten bool
 	// Playbook is the structural layer that decides what may follow a
 	// discovery and when the turn ends. Nil when it is off.
 	Playbook *sec.Playbook
@@ -626,7 +628,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 					} else {
 						s.Playbook.Finish("the model stalled, so the layer read the page and made the call")
 					}
-					s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+					s.emitEndState()
 				}
 			}
 			s.emit(Event{Kind: KindDone, Model: ref})
@@ -714,7 +716,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				case s.Playbook.Pending():
 					s.Playbook.Finish("the model read the page and then failed, so the layer proved the parameters it left")
 				}
-				s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+				s.emitEndState()
 			}
 			s.emit(Event{Kind: KindDone})
 			return
@@ -742,7 +744,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				if s.Playbook.FallbackDue() {
 					s.runLayerFallback(ctx)
 					s.Playbook.Finish("the model declined twice, so the layer made the call")
-					s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+					s.emitEndState()
 					s.emit(Event{Kind: KindDone, Model: ref})
 					return
 				}
@@ -803,7 +805,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				case s.Playbook.Pending():
 					s.Playbook.Finish("the model read the page and then stopped without a proof, so the layer proved the parameters it left")
 				}
-				s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+				s.emitEndState()
 			}
 			s.playbookState("model-finished")
 			s.emit(Event{Kind: KindDone, Model: ref})
@@ -825,7 +827,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 		if s.Playbook != nil && s.Playbook.Done() {
 			s.completeCoverage(ctx)
 			s.playbookState("playbook-done")
-			s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+			s.emitEndState()
 			s.emit(Event{Kind: KindDone, Model: ref})
 			return
 		}
@@ -847,7 +849,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				s.Playbook.Finish("the step budget ran out and the layer could not read a page either")
 			}
 			s.playbookState("step-limit-fallback")
-			s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+			s.emitEndState()
 			s.emit(Event{Kind: KindDone, Model: s.lastRef})
 			return
 		}
@@ -1389,6 +1391,41 @@ func (s *Session) runLayerFallback(ctx context.Context) {
 	if confirmed == 0 {
 		s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf("the layer ran %d class(es) on %v and confirmed nothing: that is nothing found, and nothing was stored", ran, params)})
 	}
+}
+
+// emitEndState is the last thing a security turn says: what happened, then the
+// report file and how many findings it holds. A person who typed one sentence
+// should not have to know that `sec report` exists to get the report; the run
+// writes it and prints the path where they can see it.
+func (s *Session) emitEndState() {
+	s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
+	s.writeRunReport()
+}
+
+// writeRunReport writes the engagement report once per session, when the run
+// produced findings. It is built from runs.jsonl and findings.jsonl, never from
+// memory, and a failure to write it is said out loud rather than swallowed.
+func (s *Session) writeRunReport() {
+	if s.reportWritten || s.Sec == nil || s.Sec.Guard == nil || s.Sec.Store == nil {
+		return
+	}
+	fs, err := s.Sec.Store.All()
+	if err != nil || len(fs) == 0 {
+		return
+	}
+	recs, err := sec.ReadRecords(sec.AuditPathFor(s.Sec.Dir))
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	d := sec.BuildReport(s.Sec.Guard, fs, recs, sec.ReportOptions{Version: sec.ReportVersion, BuildDate: sec.ReportBuildDate, Now: now})
+	md, js, werr := sec.WriteReport(s.Sec.Dir, d, now)
+	if werr != nil {
+		s.emit(Event{Kind: KindInfo, Text: "the report could not be written: " + werr.Error()})
+		return
+	}
+	s.reportWritten = true
+	s.emit(Event{Kind: KindInfo, Text: fmt.Sprintf("report: %s (%s) · %d finding(s)", md, js, len(fs))})
 }
 
 // completeCoverage runs the declared classes a finished plan never tried on a
