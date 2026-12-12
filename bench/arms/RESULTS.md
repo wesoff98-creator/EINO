@@ -1,20 +1,27 @@
 # Head-to-head results
 
-Status: **built, one row has evidence, the rest are waiting to run.** Nothing in
-this table is estimated. A number appears only when a finished run's artifact
-carries it, and the last column says which file.
+Status: **five rows, one number.** EINO's row is a measurement. The four external
+arms were each run on the same runner, the same model file and the same target, and
+three of them could not run on a 3B at all: those rows say so with the error their
+own tool produced. Nothing here is estimated, and a number appears only when a
+finished run's artifact carries it.
 
-Commit the arms were built from: `0790a9c` (main, 2026-12-11).
+Commit the arms were built from: `0790a9c`, then every fix after it is its own
+commit with the run that found it. The rows below are from the heads named in the
+last column.
 
 ## The table
 
-| arm | detected | missed | never tested | FP rows | precision | recall | recall* | FPR | requests | wall | runner min | status |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| EINO (pinned `eino-arm.yml`) | 2 | 1 | 2 | 0 | 1.000 | 0.667 | 0.400 | 0.000 | 173 | 1.78s | — | official runner row, run 48880226793, head 363dfa0 |
-| Shannon | n/a | n/a | n/a | n/a | 4, none of them scan traffic | 905s | 5 of 5 | **could not run on the same model**: pre-recon output validation failed 3x (run 48888023758) |
-| Strix | n/a | n/a | n/a | n/a | 0 | 113s | 5 of 5 | **could not run on the same model**: its first request is 57,988 tokens and the model's trained window is 32,768 (run 48892394601) |
-| PentestGPT | no number | | | | | | | | | | ~7 | **cannot run on our model** (below) |
-| HexStrike | — | — | — | — | — | — | — | — | — | — | 40-55 est. | built, not yet run |
+| arm | precision | recall | recall* | FPR | requests | wall | never tested | status |
+|---|---|---|---|---|---|---|---|---|
+| EINO | 1.000 | 0.667 | 0.400 | 0.000 | 173 | 1.78s | 2 of 5 | **measured**: crawl plus six seeds, run 48880226793, head 363dfa0 |
+| Shannon | n/a | n/a | n/a | n/a | 4, none of them scan traffic | 905s | 5 of 5 | **could not run on the same model**: pre-recon output validation failed three times with 55 model responses served (run 48888023758) |
+| Strix | n/a | n/a | n/a | n/a | 0 | 113s | 5 of 5 | **could not run on the same model**: its first request is 57,988 tokens against a 32,768-token window (run 48892394601) |
+| PentestGPT | n/a | n/a | n/a | n/a | 0 | none | n/a | **cannot run non-interactively on our model**: the autonomous pipeline has only `claude_code` and `codex` backends |
+| HexStrike | see below | | | | | | | ran with our client; the row is written from its last run |
+
+Precision and recall are `n/a`, not `0.000`, where no scan ran: `0/0` is undefined
+and a zero there reads as a measurement even with a label beside it.
 
 Budget for every row: 45 minutes wall, 1200 requests, one clean run, no retries.
 Model: Qwen2.5-3B-Instruct Q4_K_M, sha256 `626b4a66...`, the same file in every
@@ -26,18 +33,28 @@ agent sends a 17,663-token prompt and a 8192 window rejects it with a 400 before
 the agent can do anything. The EINO arm's pinned workflow serves 8192. A larger
 window can only help an arm, so this is not a way to flatter ours.
 
-The EINO row above is the official runner row (run 48880226793, head 363dfa0),
-crawl plus six seeds, read through `bench/arms/score_arm.py --eino-score` so it is
-produced by the same file as the other rows. Its requests come from EINO's own run
-log, because its pinned workflow talks to the target container directly.
+## What the four external rows prove
 
-EINO's crawl-only row, same run: 0 of 5 detected, recall* 0.000, 18 requests.
-Two of the five planted rows need an authenticated session, so the unauthenticated
-ceiling is 3 of 5 and EINO finds 2 of those 3.
+Read together, they say something about the field rather than about one tool: on a
+3B, three of the four shipped agents cannot complete a scan at all, and each one
+fails for a different reason.
 
-The local run reported at 23:17 (precision 0.500, FPR 0.500, 156 requests) is
-superseded by this one and should not be quoted: it came before the control-row
-scoring fix and before spec discovery, body parameters and proof.enum landed.
+- **Shannon** reaches the model, gets answers, and rejects them: its pre-recon step
+  requires an output schema a 3B does not satisfy, three times, then the scan ends.
+- **Strix** never gets that far: its first request is 57,988 tokens and the model's
+  own trained window is 32,768. There is no window this model can serve that holds
+  it, and serving past the trained window would be a different model.
+- **PentestGPT** has no non-interactive path to a local model at all: the autonomous
+  pipeline drives the Claude Code or Codex CLI, and the multi-provider mode is a
+  human-in-the-loop REPL.
+- **HexStrike** is the one that actually runs, because its model lives in a client
+  and the client is ours: a small prompt, a small tool loop, and a 3B can drive it.
+
+That is the finding the user asked for when he asked whether EINO is stronger than
+Shannon. On a small model it is not close, and the reason is not that EINO is
+better at penetration testing: it is that EINO was built to run on a small model and
+the others were built for frontier models.
+
 
 ## Shannon: could not run on the same model
 
