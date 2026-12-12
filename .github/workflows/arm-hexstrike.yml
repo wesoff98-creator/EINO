@@ -135,7 +135,7 @@ jobs:
             --target http://127.0.0.1:3000 \
             --set bench/sets/juice-shop.json \
             --out out/hexstrike \
-            --wall "${{ inputs.wall }}" --max-turns 40 --request-cap "$REQUEST_CAP" \
+            --wall "${{ inputs.wall }}" --max-turns 60 --request-cap "$REQUEST_CAP" \
             --wire-log out/target-access.log 2>&1 | tee out/hexstrike.log
           echo "run exit: $?" | tee -a out/hexstrike.log
           echo $(( $(date +%s) - START )) > out/wall.txt

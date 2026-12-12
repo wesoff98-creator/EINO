@@ -154,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
         + "Rules:\n"
         "- One command per turn, on one line, starting with CMD: . Nothing else on that line.\n"
         "- The command must contain the target host. No pipes, no redirection, no && or ;.\n"
+        "- Never use $(...) or backticks: they are refused. A payload goes directly in the URL,\n"
+        "  for example curl -s 'http://host:3000/rest/products/search?q=apple%27%20OR%201=1--'.\n"
         "- Useful tools present on the server: curl, nmap, nikto, gobuster, ffuf, sqlmap, nuclei, whatweb.\n"
         "- Prefer commands that test one page or one parameter and show you the response.\n"
         "- When you have enough evidence, reply DONE on its own line.\n"
@@ -164,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     ]
 
     turn = 0
+    last_cmd = ""
+    repeats = 0
     stopped = "turns"
     last_output = ""
     commands: list[tuple[int, str, str]] = []
@@ -195,10 +199,29 @@ def main(argv: list[str] | None = None) -> int:
             last_output = "No command found. Reply with exactly one line: CMD: <command>"
             continue
         cmd = m.group(1).strip().strip("`").strip()
+        repeats = repeats + 1 if cmd == last_cmd else 1
+        last_cmd = cmd
+        if repeats >= 8:
+            stopped = "loop: the same command was issued 8 times"
+            say(f"turn {turn}: stopping, the same command was issued {repeats} times")
+            break
         ok, why = command_allowed(cmd, host)
         if not ok:
             say(f"turn {turn}: refused ({why}): {cmd}")
-            last_output = f"That command was refused: {why}. Try another."
+            if repeats >= 3:
+                # Repeating the same sentence at a model that just repeated itself
+                # is how a loop becomes a whole turn budget. Concrete alternatives.
+                last_output = (
+                    f"That exact command has now been refused {repeats} times: {why}. "
+                    "Do not send it again. Send a different command that does not need a shell "
+                    "substitution, for example:\n"
+                    f"- curl -s '{args.target}/rest/products/search?q=apple'\n"
+                    f"- curl -s -i '{args.target}/rest/products/search?q=apple%27%20OR%201=1--'\n"
+                    f"- curl -s -o /dev/null -w '%{{http_code}}' '{args.target}/redirect?to=https://example.com'\n"
+                    "- nikto -h " + host + " -maxtime 60s"
+                )
+            else:
+                last_output = f"That command was refused: {why}. Try another."
             continue
         try:
             result = http_json(args.endpoint.rstrip("/") + "/api/command", {"command": cmd}, timeout=600)
