@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -633,7 +634,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 					} else {
 						s.Playbook.Finish("the model stalled, so the layer read the page and made the call")
 					}
-					s.emitEndState()
+					s.emitEndState(ctx)
 				}
 			}
 			s.emit(Event{Kind: KindDone, Model: ref})
@@ -721,7 +722,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				case s.Playbook.Pending():
 					s.Playbook.Finish("the model read the page and then failed, so the layer proved the parameters it left")
 				}
-				s.emitEndState()
+				s.emitEndState(ctx)
 			}
 			s.emit(Event{Kind: KindDone})
 			return
@@ -749,7 +750,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				if s.Playbook.FallbackDue() {
 					s.runLayerFallback(ctx)
 					s.Playbook.Finish("the model declined twice, so the layer made the call")
-					s.emitEndState()
+					s.emitEndState(ctx)
 					s.emit(Event{Kind: KindDone, Model: ref})
 					return
 				}
@@ -810,7 +811,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				case s.Playbook.Pending():
 					s.Playbook.Finish("the model read the page and then stopped without a proof, so the layer proved the parameters it left")
 				}
-				s.emitEndState()
+				s.emitEndState(ctx)
 			}
 			s.playbookState("model-finished")
 			s.emit(Event{Kind: KindDone, Model: ref})
@@ -832,7 +833,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 		if s.Playbook != nil && s.Playbook.Done() {
 			s.completeCoverage(ctx)
 			s.playbookState("playbook-done")
-			s.emitEndState()
+			s.emitEndState(ctx)
 			s.emit(Event{Kind: KindDone, Model: ref})
 			return
 		}
@@ -854,7 +855,7 @@ func (s *Session) Run(ctx context.Context, prompt string) {
 				s.Playbook.Finish("the step budget ran out and the layer could not read a page either")
 			}
 			s.playbookState("step-limit-fallback")
-			s.emitEndState()
+			s.emitEndState(ctx)
 			s.emit(Event{Kind: KindDone, Model: s.lastRef})
 			return
 		}
@@ -1402,9 +1403,79 @@ func (s *Session) runLayerFallback(ctx context.Context) {
 // report file and how many findings it holds. A person who typed one sentence
 // should not have to know that `sec report` exists to get the report; the run
 // writes it and prints the path where they can see it.
-func (s *Session) emitEndState() {
+func (s *Session) emitEndState(ctx context.Context) {
 	s.emit(Event{Kind: KindText, Text: "\n" + s.Playbook.Summary() + "\n"})
 	s.writeRunReport()
+	s.speakFindings(ctx)
+}
+
+// withoutQuery drops every query string from the URLs in a line, so a parameter
+// value cannot ride into a prompt on the back of a link.
+func withoutQuery(line string) string {
+	return reURLQuery.ReplaceAllString(line, "$1")
+}
+
+var reURLQuery = regexp.MustCompile(`(?i)\?[^\s)]*`)
+
+// speakFindings is the model's own account of what the run found, and it comes
+// after the engine's line and after the report path is on screen. The person
+// asked for an agent; the last thing they read should be the agent talking about
+// what it found, with the finding ids and the numbers, in the language they
+// used. It is one bounded call: a slow or silent model ends the turn without it
+// rather than holding the answer behind a spinner.
+func (s *Session) speakFindings(ctx context.Context) {
+	if s.Sec == nil || s.Sec.Store == nil || s.Pool == nil {
+		return
+	}
+	fs, err := s.Sec.Store.All()
+	if err != nil || len(fs) == 0 {
+		return
+	}
+	ref := s.lastRef
+	if ref == "" {
+		if chain := s.Cfg.Chain(s.Task); len(chain) > 0 {
+			ref = chain[0]
+		}
+	}
+	if ref == "" {
+		return
+	}
+	var b strings.Builder
+	b.WriteString("The engagement is finished and the report is written. Findings recorded:\n")
+	for i, f := range fs {
+		if i == 12 {
+			break
+		}
+		fmt.Fprintf(&b, "- %s [%s/%s] %s on %s", f.ID, f.Severity, f.Confidence, f.Title, f.Target)
+		// The URL goes in without its query: a parameter value is exactly the
+		// kind of thing that must not leave the engagement in a prompt, and the
+		// paragraph only needs to know which page was tested.
+		if u := withoutQuery(f.TargetURL); u != "" && u != f.Target {
+			fmt.Fprintf(&b, " at %s", u)
+		}
+		b.WriteString("\n")
+	}
+	if p := s.Playbook; p != nil {
+		b.WriteString("\nWhat the run did: " + withoutQuery(strings.TrimPrefix(p.Summary(), "playbook end state: ")) + "\n")
+	}
+	// The digest is egress like any other, so it goes through the same redaction
+	// the audit records do.
+	digest := sec.Redact(b.String())
+	b.Reset()
+	b.WriteString(digest)
+	b.WriteString("\nWrite the closing paragraph a person reads at the end of this run: three to six sentences, " +
+		"plain language, no headings and no lists. Name the finding ids and the numbers that matter: parameters " +
+		"tested, proofs attempted, how many confirmed. Say in one line what it means for the target. Write it in " +
+		"the language the person used in their request. If nothing was confirmed, say that plainly and say that " +
+		"nothing found is not the same as the target being safe.")
+	s.appendInternal(gateway.Message{Role: "user", Content: b.String()})
+	cctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	content, _, _, _, serr := s.streamOnceWith(cctx, ref, false)
+	if serr != nil || strings.TrimSpace(content) == "" {
+		return
+	}
+	s.emit(Event{Kind: KindText, Text: "\n" + strings.TrimSpace(content) + "\n"})
 }
 
 // relTo is path relative to dir when it is inside it, and the path itself
