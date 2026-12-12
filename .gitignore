@@ -19,3 +19,7 @@ bench/targets/juice-shop/session2.local.txt
 # Engagement state never leaves the box it was written on.
 /.eino/
 *.key
+
+# Python bytecode from the bench scripts
+__pycache__/
+*.pyc
